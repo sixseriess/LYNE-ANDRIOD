@@ -112,7 +112,7 @@ export function HomeBento({
   const iconColor = (fill?: boolean) => (popMode.on && fill ? '#111111' : theme.colors.text);
   return (
     <View onLayout={onLayout} style={{ gap }}>
-      {/* Greeting on the background, no card; Support is a small money pill on the same row (Tyson 06/12). Stats and
+      {/* Greeting on the background, no card; Support is a small help pill on the same row (Tyson 06/12). Stats and
           Edit Home moved to Settings; Live / Song / Feed is the floating HomeSwitcher (HomeScreen). Glass themes: a soft
           text shadow keeps the greeting readable over photos, video and starry skies; Pop stays flat */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: landscape ? 2 : 6, paddingBottom: 2 }}>
