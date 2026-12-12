@@ -173,7 +173,7 @@ export function LogScreen({ day = null }: { day?: string | null }) {
           <Ionicons name={labOpen ? 'chevron-up' : 'chevron-down'} size={18} color={textSecondary} />
         </Tap>
         {labOpen && <GlassLab text={text} sub={textSecondary} />}
-        {/* Black box tests (beta): send a log snapshot now, or crash the app natively to test the next-launch report */}
+        {/* Diagnostics tools: share a log, or simulate a native crash (reporting disabled) */}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
           <Tap
             kind="button"
