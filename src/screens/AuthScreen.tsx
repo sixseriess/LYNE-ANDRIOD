@@ -245,7 +245,7 @@ export function AuthScreen({ onDone, preview }: { onDone: () => void; preview?: 
                       ? t('auth.verifyTitle')
                       : step === 'pick'
                         ? t('auth.pickTitle')
-                        : t('auth.zyx')}
+                        : t('auth.lyne')}
               </Headline>
 
               {/* 6-digit code sent to Gmail */}
