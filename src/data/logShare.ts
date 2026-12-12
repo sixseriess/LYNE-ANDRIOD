@@ -1,4 +1,5 @@
-// Settings › Log: copy or share one day's log using the phone's native share sheet. Logs are scrubbed of IP addresses and stream tokens first.
+// Settings › Log: copy / send one day's log, or email it straight to the developer (Supabase Edge Function "send-log",
+// which mails it to the developer through Resend). Logs are scrubbed of IP addresses and stream tokens first.
 import { Platform, Share } from 'react-native';
 import { kvGet, kvSet } from './db';
 import { getDayLines, logToText, type DayMeta, type LogLine } from './applog';
@@ -34,10 +35,10 @@ export function deviceInfo(): Promise<DeviceInfo> {
 }
 
 export function deviceId(): string {
-  let id = kvGet<string>('lyne.deviceId');
+  let id = kvGet<string>('zyx.deviceId');
   if (!id) {
     id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    kvSet('lyne.deviceId', id);
+    kvSet('zyx.deviceId', id);
   }
   return id;
 }
@@ -72,15 +73,31 @@ export async function sendDayFile(day: string, lines?: LogLine[]) {
 
 export type SendResult = 'ok' | 'limit' | 'offline' | 'failed';
 
-// Share the day's full log through the native share sheet; the user chooses the destination.
+// Email the day's full log to the developer
 export async function sendDayToDeveloper(meta: DayMeta): Promise<SendResult> {
   try {
-    const log = await dayText(meta.day);
-    const result = await Share.share({
-      message: `${log}\n\nSend feedback to LYNE: https://github.com/sixseriess/LYNE-ANDRIOD/issues`,
+    const info = await deviceInfo();
+    const { supabase } = require('../backend/supabase') as typeof import('../backend/supabase');
+    const { error } = await supabase.functions.invoke('send-log', {
+      body: {
+        device_id: deviceId(),
+        day: meta.day,
+        model: info.model,
+        platform: Platform.OS,
+        os: String(Platform.Version),
+        app_version: info.appVersion,
+        update_id: info.updateId,
+        crashes: meta.crashes,
+        errors: meta.errors,
+        log: await dayText(meta.day),
+      },
     });
-    return result.action === Share.sharedAction ? 'ok' : 'failed';
-  } catch {
+    if (!error) return 'ok';
+    const status = (error as { context?: { status?: number } }).context?.status;
+    if (status === 429) return 'limit';
+    if (String(error.message ?? '').toLowerCase().includes('fetch')) return 'offline';
     return 'failed';
+  } catch {
+    return 'offline';
   }
 }
