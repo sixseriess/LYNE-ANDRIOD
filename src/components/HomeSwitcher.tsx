@@ -15,7 +15,7 @@ import { popMode } from '../theme/pop';
 import { useT } from '../i18n';
 import { GlassFill, glassShadow } from './Glass';
 import { Tap } from './Tap';
-import { FeedIcon, ForYouIcon, RoomIcon } from './ZyxIcons';
+import { FeedIcon, ForYouIcon, RoomIcon } from './LyneIcons';
 import type { HomeTabId } from './HomeBento';
 
 const ORDER: HomeTabId[] = ['rooms', 'forYou', 'community'];
