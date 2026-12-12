@@ -33,7 +33,7 @@ export async function linkForMyPlaylist(localId: string): Promise<{ url: string;
 
 // lyne://… → the page to open, or null when it isn't one of ours
 export function pageForLink(url: string): Page | null {
-  const m = url.match(/^lyne:\/\/([^?#]*)/i);
+  const m = url.match(/^(?:lyne|zyx):\/\/([^?#]*)/i);
   if (!m) return null;
   const parts = m[1].split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 's' && parts[1]) return { type: 'collection', source: 'shared', kind: 'playlist', id: parts[1], title: '' };
