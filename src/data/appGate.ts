@@ -14,7 +14,7 @@ import { log } from './applog';
 // The saved lock only counts for the build it was recorded for, so installing a newer build clears it.
 // Never locks in development, on web, or when the build number or channel is unknown (nothing to compare).
 
-const KEY = 'zyx.appGate';
+const KEY = 'lyne.appGate';
 const CHECK_EVERY = 30 * 60 * 1000; // coming back to the app checks again, but not more than once in 30 minutes
 
 export type GateState = {
