@@ -35,10 +35,10 @@ export function deviceInfo(): Promise<DeviceInfo> {
 }
 
 export function deviceId(): string {
-  let id = kvGet<string>('zyx.deviceId');
+  let id = kvGet<string>('lyne.deviceId');
   if (!id) {
     id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    kvSet('zyx.deviceId', id);
+    kvSet('lyne.deviceId', id);
   }
   return id;
 }
@@ -46,7 +46,7 @@ export function deviceId(): string {
 export async function dayText(day: string, lines?: LogLine[]): Promise<string> {
   const info = await deviceInfo();
   const body = logToText(lines ?? getDayLines(day));
-  const head = `ZYX log · ${day}\nDevice: ${info.model} · ${info.os} · ZYX ${info.appVersion} · update ${info.updateId.slice(0, 8)}\n\n`;
+  const head = `LYNE log · ${day}\nDevice: ${info.model} · ${info.os} · LYNE ${info.appVersion} · update ${info.updateId.slice(0, 8)}\n\n`;
   return scrubLog(head + body);
 }
 
@@ -61,7 +61,7 @@ export async function sendDayFile(day: string, lines?: LogLine[]) {
   if (Platform.OS !== 'ios') return void Share.share({ message: text }).catch(() => {});
   try {
     const { File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
-    const f = new File(Paths.cache, `zyx-log-${day}.txt`);
+    const f = new File(Paths.cache, `lyne-log-${day}.txt`);
     if (f.exists) f.delete();
     f.create();
     f.write(text);
@@ -76,28 +76,12 @@ export type SendResult = 'ok' | 'limit' | 'offline' | 'failed';
 // Email the day's full log to the developer
 export async function sendDayToDeveloper(meta: DayMeta): Promise<SendResult> {
   try {
-    const info = await deviceInfo();
-    const { supabase } = require('../backend/supabase') as typeof import('../backend/supabase');
-    const { error } = await supabase.functions.invoke('send-log', {
-      body: {
-        device_id: deviceId(),
-        day: meta.day,
-        model: info.model,
-        platform: Platform.OS,
-        os: String(Platform.Version),
-        app_version: info.appVersion,
-        update_id: info.updateId,
-        crashes: meta.crashes,
-        errors: meta.errors,
-        log: await dayText(meta.day),
-      },
+    const log = await dayText(meta.day);
+    const result = await Share.share({
+      message: `${log}\n\nSend feedback to LYNE: https://github.com/sixseriess/LYNE-ANDRIOD/issues`,
     });
-    if (!error) return 'ok';
-    const status = (error as { context?: { status?: number } }).context?.status;
-    if (status === 429) return 'limit';
-    if (String(error.message ?? '').toLowerCase().includes('fetch')) return 'offline';
-    return 'failed';
+    return result.action === Share.sharedAction ? 'ok' : 'failed';
   } catch {
-    return 'offline';
+    return 'failed';
   }
 }
