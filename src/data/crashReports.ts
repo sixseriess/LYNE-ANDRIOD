@@ -3,14 +3,14 @@
 import { useSyncExternalStore } from 'react';
 import { kvGet, kvSet } from './db';
 
-const KEY = 'zyx.crashReports';
+const KEY = 'lyne.crashReports';
 const subs = new Set<() => void>();
 let cached: boolean | null = null;
 
 export function crashReportsOn(): boolean {
   if (cached === null) {
     try {
-      cached = kvGet<boolean>(KEY) !== false;
+      cached = kvGet<boolean>(KEY) === true;
     } catch {
       return true; // database not ready yet: keep the default
     }
