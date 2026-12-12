@@ -553,7 +553,7 @@ function Root() {
                 ) : pg.type === 'log' ? (
                   <LogScreen day={pg.day} />
                 ) : pg.type === 'stats' ? (
-                  <StatsScreen />
+                  <MuseumScreen />
                 ) : pg.type === 'homeEdit' ? (
                   <HomeEditScreen />
                 ) : pg.type === 'dock' ? (
