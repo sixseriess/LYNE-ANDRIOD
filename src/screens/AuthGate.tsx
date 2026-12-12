@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { InteractionManager, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { syncSession, useSession } from '../data/auth';
 import { kvGet, kvSet } from '../data/db';
@@ -36,6 +36,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // an account's answers may already be on the server: until that is known nothing of the app is shown
   const [checking, setChecking] = useState(() => !!session && session.mode === 'account' && !aboutDone);
   const [preview, setPreview] = useState<Stage | 'about' | null>(null);
+  const syncedAccount = useRef<string | null>(null);
 
   useEffect(() => {
     openPreview = () => setPreview('welcome');
@@ -48,19 +49,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [session]);
   // App start: check the session with the server (expired / signed out elsewhere → back to the sign-in screen)
   useEffect(() => {
-    syncSession().then(() => {
-      syncProfile();
-      syncPosts();
-      void pushAbout();
-    });
+    // Restore the Supabase session independently; never let a rejected native storage promise
+    // become an unhandled startup rejection.
+    void syncSession().catch((e) => console.warn('[auth] session restore failed', e));
   }, []);
-  // Just signed in / switched account: fetch that account's profile and posts
+  // Run the initial account sync once, after the login transition and first render have settled.
+  // Previously it also ran after syncSession(), so login could start duplicate profile/post requests.
   const accountId = session?.mode === 'account' ? session.id : undefined;
   useEffect(() => {
-    if (!accountId) return;
-    syncProfile();
-    syncPosts();
-    void pushAbout();
+    if (!accountId || syncedAccount.current === accountId) return;
+    syncedAccount.current = accountId;
+    let cancelled = false;
+    const task = InteractionManager.runAfterInteractions(() => {
+      if (cancelled) return;
+      void Promise.allSettled([syncProfile(), syncPosts(), pushAbout()]).then((results) => {
+        results.forEach((result) => {
+          if (result.status === 'rejected') console.warn('[auth] post-login sync failed', result.reason);
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      task.cancel();
+    };
   }, [accountId]);
 
   // Signed in (or a guest) and never asked on this phone: ask once
