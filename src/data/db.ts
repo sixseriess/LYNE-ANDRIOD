@@ -47,7 +47,7 @@ function open(): DB | null {
   if (!enabled) return null;
   if (db) return db;
   const SQLite = require('expo-sqlite') as typeof import('expo-sqlite');
-  db = SQLite.openDatabaseSync('lyne.db');
+  db = SQLite.openDatabaseSync('zyx.db');
   db.execSync(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS tracks (
