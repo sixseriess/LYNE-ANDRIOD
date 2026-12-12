@@ -65,6 +65,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.LYNE_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.LYNE_SUPABASE_ANON_KEY }}
         # arm64 (almost every phone) + armeabi-v7a (old 32-bit phones), one APK each; no emulator-only x86_64.
         # R8 back on with keep rules (it used to drop an expo-modules method → "Cannot find native module 'ExpoSQLite'").
         # useLegacyPackaging: native libraries compressed inside the APK → much smaller download (unpacked at install).
