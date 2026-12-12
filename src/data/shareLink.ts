@@ -1,17 +1,17 @@
-// Playlist share links (feedback from snow_cloud, 05/12). For now plain zyx:// links (the scheme is already in the
-// build): pasted in Safari / Notes they open ZYX on the right page. Chat apps (Discord, Messenger) don't make zyx://
+// Playlist share links (feedback from snow_cloud, 05/12). For now plain lyne:// links (the scheme is already in the
+// build): pasted in Safari / Notes they open LYNE on the right page. Chat apps (Discord, Messenger) don't make lyne://
 // tappable; an https redirect page can come later.
-//   zyx://s/<id>              someone's public playlist on the ZYX server (shared_playlists.id)
-//   zyx://yt/playlist/<id>    a YouTube Music playlist
-//   zyx://yt/album/<id>       a YouTube Music album
+//   lyne://s/<id>              someone's public playlist on the LYNE server (shared_playlists.id)
+//   lyne://yt/playlist/<id>    a YouTube Music playlist
+//   lyne://yt/album/<id>       a YouTube Music album
 import type { Page } from '../nav/Nav';
 import { currentAccount } from './auth';
 import { findSharedPlaylist } from './community';
 import { getPlaylist, setPlaylistPublic } from './db';
 import { syncSharedPlaylists } from './sharedSync';
 
-export const sharedLink = (serverId: string) => `zyx://s/${serverId}`;
-export const ytLink = (kind: 'playlist' | 'album', id: string) => `zyx://yt/${kind}/${id}`;
+export const sharedLink = (serverId: string) => `lyne://s/${serverId}`;
+export const ytLink = (kind: 'playlist' | 'album', id: string) => `lyne://yt/${kind}/${id}`;
 
 // A local playlist of mine: make it public if needed, push it to the server, then return its link.
 // null + reason when it can't be shared (not signed in, upload failed)
@@ -31,7 +31,7 @@ export async function linkForMyPlaylist(localId: string): Promise<{ url: string;
   }
 }
 
-// zyx://… → the page to open, or null when it isn't one of ours
+// lyne://… → the page to open, or null when it isn't one of ours
 export function pageForLink(url: string): Page | null {
   const m = url.match(/^zyx:\/\/([^?#]*)/i);
   if (!m) return null;
