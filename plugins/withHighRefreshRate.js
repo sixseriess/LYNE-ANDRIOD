@@ -4,7 +4,7 @@
 // Applied at `expo prebuild` (CI), so it ships with the next native build; nothing changes for JS / OTA updates.
 const { withMainActivity } = require('expo/config-plugins');
 
-const MARK = '// ZYX: highest refresh rate';
+const MARK = '// LYNE: highest refresh rate';
 const CODE = `
     ${MARK}
     try {
