@@ -2,7 +2,7 @@
   "expo": {
     "name": "LYNE",
     "slug": "lyne",
-    "version": "1.0.0",
+    "version": "1.3.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,8 +19,9 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#09090B",
-        "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png"
+        "backgroundColor": "#089AFC",
+        "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.sixseriess.lyne",
@@ -263,9 +264,34 @@
           "photosPermission": "LYNE needs access to photos so you can choose a profile picture and cover image.",
           "cameraPermission": "LYNE needs camera access so you can take a profile picture and cover image."
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://de.sentry.io/",
+          "organization": "zyx-sg",
+          "project": "react-native"
+        }
       ]
     ],
-    "runtimeVersion": "1.0.0",
-    "scheme": "lyne"
+    "runtimeVersion": "1.3.0",
+    "updates": {
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      },
+      "url": "https://u.expo.dev/7f4dcbef-7a9b-43e4-8cd6-6b6674c0ad03"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "7f4dcbef-7a9b-43e4-8cd6-6b6674c0ad03"
+      }
+    },
+    "owner": "tysonneee",
+    "scheme": [
+      "lyne",
+      "zyx"
+    ]
   }
 }
