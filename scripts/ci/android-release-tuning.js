@@ -13,9 +13,9 @@ const app = path.join('android', 'app');
 // ---- 1. ABI splits ----
 const gradleFile = path.join(app, 'build.gradle');
 let g = fs.readFileSync(gradleFile, 'utf8');
-if (!g.includes('// ZYX abi splits')) {
+if (!g.includes('// LYNE abi splits')) {
   const splits = `
-    // ZYX abi splits
+    // LYNE abi splits
     splits {
         abi {
             enable true
@@ -35,7 +35,7 @@ if (!g.includes('// ZYX abi splits')) {
 // ---- 2. R8 keep rules ----
 const rulesFile = path.join(app, 'proguard-rules.pro');
 const rules = `
-# ---- ZYX keep rules (scripts/ci/android-release-tuning.js) ----
+# ---- LYNE keep rules (scripts/ci/android-release-tuning.js) ----
 # Expo modules are found by name at runtime (ExpoSQLite went missing with R8 on, 2026)
 -keep class expo.modules.** { *; }
 -keep class host.exp.exponent.** { *; }
@@ -56,7 +56,7 @@ const rules = `
 -dontwarn com.facebook.**
 `;
 const old = fs.existsSync(rulesFile) ? fs.readFileSync(rulesFile, 'utf8') : '';
-if (!old.includes('ZYX keep rules')) {
+if (!old.includes('LYNE keep rules')) {
   fs.writeFileSync(rulesFile, old + rules);
   console.log('R8 keep rules added');
 }
