@@ -60,7 +60,7 @@ jobs:
       - run: node scripts/ci/android-release-tuning.js
       - name: Build APK
         working-directory: android
-        # Sentry: gửi bản đồ mã (source map) lên để báo lỗi chỉ đúng dòng code. Lỗi gửi thì bỏ qua, không làm hỏng bản build
+        # LYNE backend values are optional for the build; leave the app in offline mode when secrets are not configured.
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
