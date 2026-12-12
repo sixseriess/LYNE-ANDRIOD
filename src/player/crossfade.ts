@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
-const KEY = 'lyne:crossfade';
+const KEY = 'zyx:crossfade';
 let on = false;
 const listeners = new Set<() => void>();
 const audio = () => require('../music/audioPlayer') as typeof import('../music/audioPlayer');
