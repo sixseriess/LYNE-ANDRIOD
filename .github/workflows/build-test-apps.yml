@@ -60,13 +60,13 @@ jobs:
       - run: node scripts/ci/android-release-tuning.js
       - name: Build APK
         working-directory: android
-        # LYNE backend values are optional for the build; leave the app in offline mode when secrets are not configured.
+        # Sentry: gửi bản đồ mã (source map) lên để báo lỗi chỉ đúng dòng code. Lỗi gửi thì bỏ qua, không làm hỏng bản build
         env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ALLOW_FAILURE: true
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.LYNE_SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.LYNE_SUPABASE_ANON_KEY }}
         # arm64 (almost every phone) + armeabi-v7a (old 32-bit phones), one APK each; no emulator-only x86_64.
         # R8 back on with keep rules (it used to drop an expo-modules method → "Cannot find native module 'ExpoSQLite'").
         # useLegacyPackaging: native libraries compressed inside the APK → much smaller download (unpacked at install).
@@ -106,6 +106,9 @@ jobs:
         run: node scripts/ci/build-number.js
       - run: npx expo prebuild --platform ios
       - name: Build (không ký)
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ALLOW_FAILURE: true
         run: |
           set -o pipefail
           xcodebuild -version
@@ -206,7 +209,7 @@ jobs:
   # Cập nhật qua mạng (EAS Update): app đã cài tự tải bản mới, không cần cài lại.
   # Chỉ dùng được cho thay đổi JS / ảnh. Thêm thư viện native, đổi icon, tên app, quyền... thì phải [build] lại
   update:
-    if: false # Re-enable after this repo has its own LYNE EAS project and update credentials.
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[update]') || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[hotfix]') || contains(github.event.head_commit.message, '[stable]'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -227,13 +230,16 @@ jobs:
       - name: Push OTA update (preview for [update], production for [release] / [hotfix], beta on the beta branch)
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           MSG: ${{ github.event.head_commit.message }}
           CH: ${{ github.ref_name == 'beta' && 'beta' || ((contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[hotfix]') || contains(github.event.head_commit.message, '[stable]')) && 'production' || 'preview') }}
           CI: 1
         run: |
           # Sau mỗi lần đẩy: gửi source map của bản cập nhật lên Sentry (lỗi thì bỏ qua)
           npx --yes eas-cli@latest update --channel "$CH" --platform ios --message "$MSG" --non-interactive
+          npx sentry-expo-upload-sourcemaps dist || echo "Sentry: không gửi được source map iOS"
           npx --yes eas-cli@latest update --channel "$CH" --platform android --message "$MSG" --non-interactive
+          npx sentry-expo-upload-sourcemaps dist || echo "Sentry: không gửi được source map Android"
 
   # Kiểm tra giao diện tự động trên máy ảo Android: chỉ chạy khi lời nhắn commit có [check].
   # Lưu ý: máy ảo của GitHub vẽ đồ hoạ bằng CPU (không có GPU) nên app (Skia, kính mờ, hiệu ứng nền) chạy rất chậm,
