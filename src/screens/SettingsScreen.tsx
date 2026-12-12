@@ -164,7 +164,7 @@ export function SettingsScreen() {
       {/* Only the admin account sees this (the server also refuses everyone else) */}
       {isAdmin && <Row title="Admin" hint="Devices, health, logs" onPress={() => push({ type: 'admin' })} right={<Chevron />} />}
       {/* Tap to share / copy it (handy when reporting a bug) */}
-      <Row title={t('settings.version')} hint={versionText || '…'} onPress={() => versionText && Share.share({ message: `ZYX ${versionText}` }).catch(() => {})} />
+      <Row title={t('settings.version')} hint={versionText || '…'} onPress={() => versionText && Share.share({ message: `LYNE ${versionText}` }).catch(() => {})} />
     </Group>
   );
 
