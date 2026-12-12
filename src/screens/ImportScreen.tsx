@@ -2,7 +2,8 @@
 // builds a new playlist in the same order. Songs it can't find are listed so the user can look for them by hand.
 // Opened from the + button on the profile (Library) and from Settings
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native';
+import { Text, TextInput } from '../components/T';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useContentInsets } from '../components/FloatingDock';
@@ -143,7 +144,7 @@ export function ImportScreen() {
               keyboardType="url"
               returnKeyType="go"
               onSubmitEditing={start}
-              style={{ color: text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12, borderWidth: pop ? 2 : 1, borderColor: pop ? '#111111' : border, backgroundColor: surface }}
+              style={{ color: text, fontSize: 15, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, borderWidth: pop ? 2 : 1, borderColor: pop ? '#111111' : border, backgroundColor: surface }}
             />
             <Tap
               kind="button"

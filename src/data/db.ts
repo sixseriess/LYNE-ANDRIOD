@@ -1,3 +1,4 @@
+import { alexReact } from './alexEyes';
 import { Platform } from 'react-native';
 import { useEffect, useState } from 'react';
 import type { Track } from './mock';
@@ -14,7 +15,7 @@ import type { Track } from './mock';
 // ---------------------------------------------------------------------------
 
 // Đang phát từ đâu: dùng cho mục Recent ("vừa nghe playlist X")
-export type ContextKind = 'playlist' | 'album' | 'liked' | 'local' | 'chart' | 'mix' | 'search' | 'artist' | 'shared'; // shared: playlist công khai của người dùng LYNE
+export type ContextKind = 'playlist' | 'album' | 'liked' | 'local' | 'chart' | 'mix' | 'search' | 'artist' | 'shared'; // shared: playlist công khai của người dùng ZYX
 export interface PlayContext {
   kind: ContextKind;
   id: string; // id playlist/album trên YouTube, id playlist trong máy, hoặc id bài gốc của mix
@@ -180,6 +181,23 @@ export function recordPlay(t: Track, ctx: PlayContext) {
   changed();
 }
 
+// How many songs were played since a moment (Alex's mood: listening a lot / a little)
+export function getPlayCountSince(since: number): number {
+  return safe(0, (d) => d.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM play_history WHERE played_at >= ?', [since])?.n ?? 0);
+}
+
+// Days (local time, YYYY-MM-DD) on which at least one song was played, newest first — for the listening streak
+export function getPlayDays(limit = 400): string[] {
+  return safe([], (d) =>
+    d
+      .getAllSync<{ day: string }>(
+        "SELECT DISTINCT date(played_at / 1000, 'unixepoch', 'localtime') AS day FROM play_history ORDER BY day DESC LIMIT ?",
+        [limit]
+      )
+      .map((r) => r.day)
+  );
+}
+
 // Những thứ vừa nghe, mỗi playlist/album/mix chỉ hiện một lần (lần nghe gần nhất).
 // Bài nghe lẻ (từ Search) thì hiện chính bài đó.
 export function getRecent(limit = 12): RecentItem[] {
@@ -221,6 +239,108 @@ export function getTopArtists(days = 30, limit = 4): { artist: string; plays: nu
         return seed ? { artist: r.artist, plays: r.plays, seed: rowToTrack(seed) } : null;
       })
       .filter((x): x is { artist: string; plays: number; seed: Track } => !!x);
+  });
+}
+
+// Artist page (redesign 07/12): how much this phone played an artist in the last 90 days, and the artist's song
+// played most here. An artist is matched by the first name in a track's artist line ("A, B" counts for A)
+export function getArtistListening(name: string): { plays: number; top?: { track: Track; plays: number; lastAt: number } } {
+  return safe<{ plays: number; top?: { track: Track; plays: number; lastAt: number } }>({ plays: 0 }, (d) => {
+    const since = Date.now() - 90 * 86400000;
+    const n = name.trim().toLowerCase();
+    const match = `(lower(t.artist) = ? OR lower(t.artist) LIKE ? || ',%')`;
+    const total = d.getFirstSync<{ c: number }>(
+      `SELECT COUNT(*) AS c FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE h.played_at >= ? AND ${match}`,
+      [since, n, n]
+    );
+    const best = d.getFirstSync<{ id: string; c: number; last: number }>(
+      `SELECT h.track_id AS id, COUNT(*) AS c, MAX(h.played_at) AS last FROM play_history h JOIN tracks t ON t.id = h.track_id
+       WHERE h.played_at >= ? AND ${match} GROUP BY h.track_id ORDER BY c DESC LIMIT 1`,
+      [since, n, n]
+    );
+    const row = best ? d.getFirstSync<TrackRow>('SELECT * FROM tracks WHERE id = ?', [best.id]) : null;
+    return { plays: total?.c ?? 0, top: row && best ? { track: rowToTrack(row), plays: best.c, lastAt: best.last } : undefined };
+  });
+}
+
+// Profile card: hours played this calendar month on this phone (plays × song length, so a skipped song counts in
+// full; close enough for a profile number)
+export function getHoursThisMonth(): number {
+  return safe(0, (d) => {
+    const now = new Date();
+    const since = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const r = d.getFirstSync<{ s: number | null }>('SELECT SUM(t.duration) AS s FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE h.played_at >= ?', [since]);
+    return Math.round(((r?.s ?? 0) / 3600) * 10) / 10;
+  });
+}
+
+// ---------------- Museum (redesign 07/12): the listening calendar ----------------
+// Days are local calendar days ("YYYY-MM-DD"). Minutes = plays × song length (close enough for a calendar).
+const dayExpr = "date(h.played_at / 1000, 'unixepoch', 'localtime')";
+export type MuseumDay = { day: string; minutes: number; thumb?: string };
+export function getMuseumMonth(year: number, month: number): MuseumDay[] {
+  return safe<MuseumDay[]>([], (d) => {
+    const from = new Date(year, month, 1).getTime();
+    const to = new Date(year, month + 1, 1).getTime();
+    const rows = d.getAllSync<{ day: string; secs: number | null }>(
+      `SELECT ${dayExpr} AS day, SUM(t.duration) AS secs FROM play_history h JOIN tracks t ON t.id = h.track_id
+       WHERE h.played_at >= ? AND h.played_at < ? GROUP BY day`,
+      [from, to]
+    );
+    // the cover of each day: the playlist / album played most that day, else its most played song
+    const covers = d.getAllSync<{ day: string; thumb: string | null }>(
+      `SELECT day, thumb FROM (
+         SELECT ${dayExpr} AS day, COALESCE(h.ctx_thumb, t.thumb) AS thumb, COUNT(*) AS c,
+                ROW_NUMBER() OVER (PARTITION BY ${dayExpr} ORDER BY COUNT(*) DESC) AS rn
+         FROM play_history h JOIN tracks t ON t.id = h.track_id
+         WHERE h.played_at >= ? AND h.played_at < ?
+         GROUP BY day, h.ctx_kind, h.ctx_id
+       ) WHERE rn = 1`,
+      [from, to]
+    );
+    const cov = new Map(covers.map((c) => [c.day, c.thumb ?? undefined]));
+    return rows.map((r) => ({ day: r.day, minutes: Math.round((r.secs ?? 0) / 60), thumb: cov.get(r.day) }));
+  });
+}
+
+export type MuseumContext = { kind: ContextKind; id: string; title: string; thumb?: string; plays: number };
+export function getMuseumDay(day: string): { minutes: number; top?: MuseumContext; tracks: { track: Track; plays: number }[] } {
+  return safe<{ minutes: number; top?: MuseumContext; tracks: { track: Track; plays: number }[] }>({ minutes: 0, tracks: [] }, (d) => {
+    const ctx = d.getFirstSync<{ kind: ContextKind; id: string; title: string; thumb: string | null; c: number }>(
+      `SELECT h.ctx_kind AS kind, h.ctx_id AS id, h.ctx_title AS title, h.ctx_thumb AS thumb, COUNT(*) AS c
+       FROM play_history h WHERE ${dayExpr} = ? AND h.ctx_kind NOT IN ('search', 'mix')
+       GROUP BY h.ctx_kind, h.ctx_id ORDER BY c DESC LIMIT 1`,
+      [day]
+    );
+    const rows = d.getAllSync<TrackRow & { c: number }>(
+      `SELECT t.*, COUNT(*) AS c FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE ${dayExpr} = ?
+       GROUP BY t.id ORDER BY c DESC, MAX(h.played_at) DESC LIMIT 30`,
+      [day]
+    );
+    const secs = d.getFirstSync<{ s: number | null }>(`SELECT SUM(t.duration) AS s FROM play_history h JOIN tracks t ON t.id = h.track_id WHERE ${dayExpr} = ?`, [day]);
+    return {
+      minutes: Math.round((secs?.s ?? 0) / 60),
+      top: ctx ? { kind: ctx.kind, id: ctx.id, title: ctx.title, thumb: ctx.thumb ?? undefined, plays: ctx.c } : undefined,
+      tracks: rows.map((r) => ({ track: rowToTrack(r), plays: r.c })),
+    };
+  });
+}
+
+// Days in a row with at least one play, ending today (or yesterday, if nothing was played yet today)
+export function getListeningStreak(): number {
+  return safe(0, (d) => {
+    const days = new Set(
+      d.getAllSync<{ day: string }>(`SELECT DISTINCT ${dayExpr} AS day FROM play_history h WHERE h.played_at >= ?`, [Date.now() - 400 * 86400000]).map((r) => r.day)
+    );
+    const key = (dt: Date) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const cur = new Date();
+    if (!days.has(key(cur))) cur.setDate(cur.getDate() - 1);
+    let n = 0;
+    while (days.has(key(cur))) {
+      n++;
+      cur.setDate(cur.getDate() - 1);
+    }
+    return n;
   });
 }
 
@@ -285,6 +405,7 @@ export function getLikedIds(): Set<string> {
 }
 
 export function setLiked(t: Track, on: boolean) {
+  if (on) alexReact('heart');
   safe(undefined, (d) => {
     if (on) {
       saveTrack(d, t);
@@ -340,6 +461,7 @@ export function getPlaylist(id: string): LocalPlaylist | null {
 }
 
 export function createPlaylist(title: string): string {
+  alexReact('note');
   const id = newId();
   const now = Date.now();
   safe(undefined, (d) => d.runSync('INSERT INTO playlists (id, title, is_public, created_at, updated_at) VALUES (?, ?, 1, ?, ?)', [id, title.trim() || 'Playlist mới', now, now]));
@@ -379,6 +501,7 @@ export function deletePlaylist(id: string) {
 }
 
 export function addToPlaylist(id: string, t: Track) {
+  alexReact('note');
   safe(undefined, (d) =>
     d.withTransactionSync(() => {
       saveTrack(d, t);

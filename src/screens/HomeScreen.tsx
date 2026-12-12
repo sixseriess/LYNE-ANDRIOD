@@ -1,29 +1,47 @@
 import { useRenderProbe } from '../components/JankMonitor';
+import { registerBenchScroll } from '../debug/bench';
+import { EdgeFade } from '../components/kit/EdgeFade';
+import { regionLabel } from '../data/country';
 import { GlassScroll } from '../components/glass/scrollContext';
 import { SplitPane } from '../components/SplitPane';
 import { GlassFill, glassShadow, solidShadow, squareRadius } from '../components/Glass';
 import { Tap } from '../components/Tap';
-import { Stagger } from '../components/Stagger';
-import { loadTrendingSummed, trendingId } from '../data/trending';
-import { PostCard } from '../components/PostCard';
+import { artistRefKey, ArtistRef, explore, findArtist, homeFeed, loadTrending, once, useRemote } from '../data/homeData';
+import { LoopPost } from '../components/feed/LoopPost';
+import { FollowRow } from '../components/feed/FollowRow';
 import { RoomsPanel } from '../components/RoomsPanel';
 import { HOME_TAB_ORDER, HomeBento } from '../components/HomeBento';
 import { HomeSwitcher } from '../components/HomeSwitcher';
+import { MomentsSection } from '../components/MomentsSection';
+import { MediaCard } from '../components/kit/MediaCard';
+import { RecentCard } from '../components/kit/RecentCard';
+import { ArtistCard } from '../components/kit/ArtistCard';
+import { HeroPager } from '../components/kit/HeroPager';
+import { PickCard } from '../components/kit/PickCard';
+import { CardDeck } from '../components/kit/CardDeck';
 
 const SWITCH_H = 52; // HomeSwitcher's height
+import { CLUSTER_H } from '../components/TopCluster';
+import { HEADER_GAP, HEADER_H, HEADER_SIDE, ScrollEdge, TabHeader } from '../components/TabHeader';
+import { StreakAvatar } from '../components/StreakAvatar';
+import { AlexBubble, BUBBLE_MIN } from '../components/AlexBubble';
+import { useActionSheet as useHomeSheet } from '../components/ActionSheet';
 import { feedKey, useFeed } from '../components/FeedList';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, LayoutChangeEvent, Modal, PixelRatio, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import type { Post } from '../data/social';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, LayoutChangeEvent, Modal, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
+import { Text, TextInput } from '../components/T';
 import Animated, { Easing, FadeIn, FadeOut, SharedValue, useAnimatedReaction, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { setDockCollapsed, useDockCollapse } from '../components/dockCollapse';
-import { onHomeReselect } from '../nav/homeEvents';
+import { Prof } from '../components/JankMonitor';
+import { onHomeReselect, onTabShown } from '../nav/homeEvents';
 import { log } from '../data/applog';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useContentInsets } from '../components/FloatingDock';
 import { usePlayerPick } from '../player/PlayerProvider';
 import { useSongMenu } from '../components/useSongMenu';
-import { useNav } from '../nav/Nav';
+import { useNav, useNavStack } from '../nav/Nav';
 import { musicSupported, toTrack, ytmusic } from '../music/lazy';
 import type { Card, Shelf } from '../music/ytmusic';
 import type { HomeSection, TrendingRange, TrendingRegion } from '../theme/types';
@@ -31,111 +49,19 @@ import type { Track } from '../data/mock';
 import { useT } from '../i18n';
 import { SmartImage } from '../components/Cover';
 import { checkNetwork, useOffline } from '../data/net';
-import { cacheGet, cacheSet, createPlaylist, getDownloadedTracks, getPlaylists, getRecent, getTopArtists, RecentItem, useDbVersion } from '../data/db';
+import { cacheGet, cacheSet, createPlaylist, getDownloadedTracks, getLikedIds, getPlaylists, getRecent, getTopArtists, isSaved, RecentItem, setSaved, useDbVersion } from '../data/db';
 import { useDisplayFont } from '../theme/fonts';
+import { useOpenContext } from './openContext';
 import { scheduleOnRN } from 'react-native-worklets';
-import { popEdge, popInner, popMode, popRow, popThumb } from '../theme/pop';
+import { popEdge, popMode, popThumb } from '../theme/pop';
 
 const PAD = 16;
 type ScrollViewRef = React.ComponentRef<typeof ScrollView>;
 const CARD = 148;
+// room around a sideways row for the cards' shadows (see HRow)
+const ROW_BLEED_TOP = 10;
+const ROW_BLEED_BOTTOM = 28;
 
-
-// ---------------------------------------------------------------------------
-// Dữ liệu từ YouTube Music: tải một lần, dùng lại 30 phút (đổi tab qua lại không tải lại)
-// ---------------------------------------------------------------------------
-const TTL = 30 * 60 * 1000;
-const remote = new Map<string, { at: number; p: Promise<any> }>();
-function once<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const hit = remote.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.p;
-  const p = load();
-  p.catch(() => remote.delete(key));
-  remote.set(key, { at: Date.now(), p });
-  return p;
-}
-const charts = (region: TrendingRegion) => once(`charts:${region}`, () => ytmusic().getChartShelves(region));
-const homeFeed = () => once('home', () => ytmusic().getHomeShelves());
-const explore = () => once('explore', () => ytmusic().getExploreShelves());
-
-// Dùng chung cho các khối tải qua mạng.
-// Có bản đã lưu trong máy thì hiện ngay (như Spotify), rồi tải bản mới chạy ngầm khi bản lưu đã cũ hơn `fresh`.
-// Tải lỗi mà đang có bản lưu thì cứ giữ bản lưu, không báo lỗi.
-function useRemote<T>(key: string, load: () => Promise<T>, enabled = true, fresh = 60 * 60 * 1000) {
-  const [state, setState] = useState<{ status: 'loading' | 'done' | 'error'; data?: T }>(() => {
-    const disk = cacheGet<T>(`home:${key}`);
-    return disk ? { status: 'done', data: disk.value } : { status: 'loading' };
-  });
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    const disk = cacheGet<T>(`home:${key}`);
-    if (disk) setState({ status: 'done', data: disk.value });
-    if (!musicSupported) return setState((s) => (s.data ? s : { status: 'error' }));
-    if (disk && Date.now() - disk.at < fresh && retry === 0) return; // bản lưu còn mới: không cần tải
-    let dead = false;
-    if (!disk) setState({ status: 'loading' });
-    const run = () =>
-      load()
-        .then((data) => {
-          if (data != null) cacheSet(`home:${key}`, data);
-          if (!dead) setState({ status: 'done', data });
-        })
-        .catch((e) => {
-          console.warn(`[home:${key}]`, e);
-          if (!dead) setState((s) => (s.data ? s : { status: 'error' }));
-        });
-    // Đã có bản lưu (dù cũ) thì chờ 4 giây rồi mới cập nhật ngầm, để lúc vừa mở app không có việc nặng nào làm dock bị đơ.
-    // Chưa có gì để hiện thì tải ngay.
-    const timer = disk && retry === 0 ? setTimeout(run, 4000) : (run(), null);
-    return () => {
-      dead = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [key, retry, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { ...state, retry: () => setRetry((r) => r + 1) };
-}
-
-// Trending: tìm playlist bảng xếp hạng hợp với khoảng thời gian trên trang Charts của YouTube Music
-const RANGE_MATCH: Record<TrendingRange, RegExp> = {
-  week: /week|tuần|weekly/i,
-  month: /month|tháng|monthly/i,
-  year: /year|năm|yearly|20\d\d/i,
-};
-type TrendingData = { title: string; playlistId?: string; songs: Track[]; gathering?: { have: number; need: number } };
-async function loadTrending(range: TrendingRange, region: TrendingRegion): Promise<TrendingData | null> {
-  if (range !== 'week') {
-    const r = await loadTrendingSummed(range, region);
-    return r && { title: '', playlistId: trendingId(region, range), ...r };
-  }
-  // Tuần: ưu tiên bảng "Top songs" của YouTube Charts server đã lưu; chưa có thì lấy từ trang Charts của YouTube Music
-  try {
-    const r = await loadTrendingSummed('week', region);
-    if (r?.songs.length) return { title: '', playlistId: trendingId(region, 'week'), songs: r.songs };
-  } catch (e) {
-    console.warn('[trending] week', e);
-  }
-  const shelves = await charts(region);
-  const cards = shelves.flatMap((s) => s.cards.map((c) => ({ ...c, shelf: s.title })));
-  const lists = cards.filter((c) => c.kind === 'playlist');
-  // Chọn đúng bảng BÀI HÁT (trang Charts còn có Top video, Top live performances...): bài hát được cộng điểm, video / live bị trừ
-  const score = (c: (typeof lists)[number]) => {
-    const txt = `${c.title} ${c.subtitle} ${c.shelf}`;
-    return (/songs?|bài hát/i.test(txt) ? 3 : 0) + (RANGE_MATCH[range].test(txt) ? 1 : 0) - (/video|live|performance|shorts?|trending/i.test(txt) ? 5 : 0);
-  };
-  const best = [...lists].sort((a, b) => score(b) - score(a))[0];
-  const pick = best && score(best) > 0 ? best : lists.find((c) => !/video|live|performance/i.test(`${c.title} ${c.shelf}`));
-  if (pick) {
-    const col = await ytmusic().getCollection('playlist', pick.id);
-    return { title: pick.title, playlistId: pick.id, songs: col.songs.slice(0, 50).map(toTrack) };
-  }
-  // Có trang hiện thẳng bài hát thay vì playlist
-  if (range === 'week') {
-    const songs = cards.filter((c) => c.song).map((c) => toTrack(c.song!));
-    if (songs.length) return { title: '', songs }; // tên hiển thị lấy từ bộ chữ (home.topWeekSongs)
-  }
-  return null;
-}
 
 // ---------------------------------------------------------------------------
 // Thành phần giao diện
@@ -147,7 +73,7 @@ async function loadTrending(range: TrendingRange, region: TrendingRegion): Promi
 // Portrait: a full list under the Home header, pull down to refresh, more posts load near the end.
 type HomeTab = 'forYou' | 'community' | 'rooms';
 let lastHomeTab: HomeTab = 'forYou'; // remembered while the app is open
-const HOME_TABS: HomeTab[] = HOME_TAB_ORDER; // left to right as the tiles sit on screen
+const HOME_TABS: HomeTab[] = HOME_TAB_ORDER.filter((x) => x !== 'rooms'); // 08/12: Live has its own tab now
 
 // Small copy of the For You / Community switch that fades in at the top once the full one has scrolled away, so the
 // tab can be changed from anywhere in the list. y = scroll offset, end = where the full switch ends (both shared values)
@@ -174,8 +100,9 @@ function CommunityInline() {
   if (!posts?.length) return <CommunityEmpty posts={posts} error={error} refresh={() => refresh()} />;
   return (
     <>
-      {posts.map((p, i) => (
-        <PostCard key={feedKey(p)} post={p} showDivider={i < posts.length - 1} />
+      <FollowRow />
+      {posts.map((p) => (
+        <LoopPost key={feedKey(p)} post={p} />
       ))}
       {more && (
         <Tap kind="button" radius={12} onPress={loadMore} style={{ alignSelf: 'center', paddingVertical: 16 }}>
@@ -186,57 +113,49 @@ function CommunityInline() {
   );
 }
 
-function SectionTitle({ title, right }: { title: string; right?: React.ReactNode }) {
+// 11/12 (Tyson): no ··· / › buttons any more: tapping the section's title opens the whole list
+function SectionTitle({ title, right, onPress }: { title: string; right?: React.ReactNode; onPress?: () => void }) {
   const { theme } = useTheme();
   const df = useDisplayFont();
+  const text = <Text style={[styles.sectionTitle, { color: theme.colors.text }, df]}>{title}</Text>;
   return (
     <View style={styles.sectionHead}>
-      <Text style={[styles.sectionTitle, { color: theme.colors.text }, df]}>{title}</Text>
+      {onPress ? (
+        <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={title} style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1, flexShrink: 1 })}>
+          {text}
+        </Pressable>
+      ) : (
+        text
+      )}
       {right}
     </View>
   );
 }
 
-function CoverCard({ title, subtitle, thumb, round, onPress, onLongPress, icon }: {
-  title: string; subtitle?: string; thumb?: string; round?: boolean; icon?: keyof typeof Ionicons.glyphMap;
-  onPress: () => void; onLongPress?: () => void;
-}) {
-  const { theme } = useTheme();
-  // Pop: a card around the cover + title (outline + shadow); round (artist) items stay as they are
-  const card = popMode.on && !round;
-  const S = card ? CARD - 16 : CARD;
-  const r = round ? CARD / 2 : card ? 10 : 8;
-  return (
-    <Tap kind="card" radius={card ? 16 : r} shadow={card ? 'fill' : 'none'} onPress={onPress} onLongPress={onLongPress} style={[{ width: CARD }, card && { padding: 8, borderRadius: 16 }, card && glassShadow(1)]}>
-      {(p) => (
-      <>
-      {card && <GlassFill radius={16} solid={0.5} slab press={p} />}
-      {thumb ? (
-        // Xin ảnh đúng cỡ hiển thị thật trên màn hình (CARD × mật độ điểm ảnh, iPhone là ×3).
-        // Ảnh bài hát lưu từ kết quả tìm kiếm chỉ có 120px nên phóng lên 148pt sẽ bị mờ
-        <SmartImage
-          url={thumb}
-          size={Math.round(CARD * PixelRatio.get())}
-          style={[{ width: S, height: S, borderRadius: r, backgroundColor: theme.colors.surface }, card && popThumb(r)]}
-        />
-      ) : (
-        <View style={[{ width: S, height: S, borderRadius: r, backgroundColor: theme.colors.surface, alignItems: 'center', justifyContent: 'center' }, card && popThumb(r)]}>
-          <Ionicons name={icon ?? 'musical-notes'} size={40} color={theme.colors.textSecondary} />
-        </View>
-      )}
-      <Text numberOfLines={1} style={[styles.cardTitle, { color: theme.colors.text, textAlign: round ? 'center' : 'left' }]}>{title}</Text>
-      {!!subtitle && (
-        <Text numberOfLines={2} style={{ color: theme.colors.textSecondary, fontSize: 12, textAlign: round ? 'center' : 'left' }}>{subtitle}</Text>
-      )}
-      </>
-      )}
-    </Tap>
-  );
-}
-
 function HRow({ children, scrollRef }: { children: React.ReactNode; scrollRef?: React.RefObject<ScrollViewRef | null> }) {
+  const { landscape } = useTheme();
+  const bleed = { marginHorizontal: -PAD, marginTop: -ROW_BLEED_TOP, marginBottom: -ROW_BLEED_BOTTOM };
+  // Sideways the row ends inside the screen (the right column): it fades out at both edges instead of a hard cut
+  // (10/12). The fade wraps the row, so the row itself takes no margins there
+  if (landscape)
+    return (
+      <EdgeFade on style={bleed}>
+        <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: PAD, paddingTop: ROW_BLEED_TOP, paddingBottom: ROW_BLEED_BOTTOM }}>
+          {children}
+        </ScrollView>
+      </EdgeFade>
+    );
   return (
-    <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[{ gap: 14, paddingHorizontal: PAD }, popMode.on && { paddingBottom: 10, paddingTop: 2 }]} style={{ marginHorizontal: -PAD }}>
+    // A sideways ScrollView clips what it draws to its own box, so a card's soft shadow was cut off in a straight line
+    // just under the cards (Tyson 07/12: "a border at the bottom left"). The row now has room above and below for the
+    // shadow, and the same amount is taken back with negative margins so the layout does not move.
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: 14, paddingHorizontal: PAD, paddingTop: ROW_BLEED_TOP, paddingBottom: ROW_BLEED_BOTTOM }}
+      style={{ marginHorizontal: -PAD, marginTop: -ROW_BLEED_TOP, marginBottom: -ROW_BLEED_BOTTOM }}
+    >
       {children}
     </ScrollView>
   );
@@ -311,84 +230,94 @@ function Downloaded() {
 // ---------------------------------------------------------------------------
 // Các khối
 // ---------------------------------------------------------------------------
-function MyPlaylists() {
+// "···" round button at the right of a block title (Home redesign 07/12): opens the block's deck or section page
+
+type PlEntry = { key: string; title: string; sub: string; thumb?: string; icon: keyof typeof Ionicons.glyphMap; iconBg?: string; open: () => void };
+
+function MyPlaylists({ row, side }: { row?: boolean; side?: boolean }) {
   const { theme } = useTheme();
   const t = useT();
   const { push } = useNav();
   const dbv = useDbVersion();
-  const lists = useMemo(() => getPlaylists().slice(0, 7), [dbv]);
-  const chip = (key: string, title: string, onPress: () => void, cover: React.ReactNode) => (
-    <Tap key={key} kind="card" radius={CHIP_R} shadow="fill" onPress={onPress} style={[styles.chip, glassShadow(0.8, theme.colors.glassTint !== 'dark')]}>
+  const [deck, setDeck] = useState(false);
+  const all = useMemo<PlEntry[]>(() => {
+    const liked: PlEntry = {
+      key: 'liked', title: t('home.liked'), sub: t('col.songs', { n: getLikedIds().size }), icon: 'heart', iconBg: '#5B3CC4',
+      open: () => push({ type: 'collection', source: 'liked', kind: 'playlist', id: 'liked', title: t('home.liked') }),
+    };
+    return [
+      liked,
+      ...getPlaylists().map((p) => ({
+        key: p.id, title: p.title, sub: t('col.songs', { n: p.count }), thumb: p.thumb, icon: 'musical-notes' as const,
+        open: () => push({ type: 'collection', source: 'local', kind: 'playlist', id: p.id, title: p.title, thumb: p.thumb }),
+      })),
+    ];
+  }, [dbv, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const create = () => {
+    const name = t('home.newPlaylistName', { n: getPlaylists().length + 1 });
+    const id = createPlaylist(name);
+    push({ type: 'collection', source: 'local', kind: 'playlist', id, title: name });
+  };
+  const tile = (key: string, title: string, sub: string | undefined, onPress: () => void, cover: React.ReactNode, wide?: boolean) => (
+    <Tap key={key} kind="card" radius={CHIP_R} shadow="fill" onPress={onPress} accessibilityLabel={title} style={[styles.chip, wide && styles.chipWide, glassShadow(0.8, theme.colors.glassTint !== 'dark')]}>
       {(p) => (
         <>
           <GlassFill radius={CHIP_R} solid={0.5} slab press={p} />
           {cover}
-          <Text numberOfLines={2} style={[styles.chipTitle, { color: theme.colors.text }]}>{title}</Text>
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <Text numberOfLines={1} style={[styles.chipName, { color: theme.colors.text }]}>{title}</Text>
+            {!!sub && <Text numberOfLines={1} style={[styles.chipSub, { color: theme.colors.textSecondary }]}>{sub}</Text>}
+          </View>
         </>
       )}
     </Tap>
   );
   const iconCover = (name: keyof typeof Ionicons.glyphMap, bg: string, fg = '#FFFFFF') => (
-    <View style={[styles.chipCover, { backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }]}>
+    <View style={[styles.chipCover, { backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }, popThumb(CHIP_R - 6)]}>
       <Ionicons name={name} size={22} color={fg} />
     </View>
   );
+  const cover = (e: PlEntry) =>
+    e.thumb ? <SmartImage url={e.thumb} size={150} style={[styles.chipCover, popThumb(CHIP_R - 6)]} /> : iconCover(e.icon, e.iconBg ?? theme.colors.skeleton, e.iconBg ? '#FFFFFF' : theme.colors.textSecondary);
+  // Portrait (Home redesign 07/12): 2 columns × 3 rows. Liked Songs is a box too. More than 5 → the 6th box is "···"
+  // (opens every playlist as a deck); otherwise the 6th box makes a new playlist
+  // Landscape keeps the older two-column list of up to 8
+  const many = row && all.length > 5;
+  const shown = row ? all.slice(0, 5) : all.slice(0, 8);
+  const plainBg = popMode.on ? '#FFFFFF' : theme.colors.surface;
+  // Sideways (Home C, 10/12): the left column lists every playlist as a glass card the column's width (the same card
+  // as upright, one per row), then "Create playlist"
+  if (side) {
+    return (
+      <View style={{ gap: 8 }}>
+        {all.map((e) => tile(e.key, e.title, e.sub, e.open, cover(e), true))}
+        {tile('new', t('home.createPlaylist'), undefined, create, iconCover('add', theme.colors.accent, theme.colors.onAccent), true)}
+      </View>
+    );
+  }
   return (
-    <View style={styles.grid}>
-      {chip('liked', t('home.liked'), () => push({ type: 'collection', source: 'liked', kind: 'playlist', id: 'liked', title: t('home.liked') }), iconCover('heart', '#5B3CC4'))}
-      {lists.map((p) =>
-        chip(
-          p.id,
-          p.title,
-          () => push({ type: 'collection', source: 'local', kind: 'playlist', id: p.id, title: p.title, thumb: p.thumb }),
-          p.thumb ? <Image source={{ uri: p.thumb }} style={styles.chipCover} /> : iconCover('musical-notes', theme.colors.skeleton, theme.colors.textSecondary)
-        )
-      )}
-      {lists.length < 7 &&
-        chip(
-          'new',
-          t('home.createPlaylist'),
-          () => {
-            const name = t('home.newPlaylistName', { n: getPlaylists().length + 1 });
-            const id = createPlaylist(name);
-            push({ type: 'collection', source: 'local', kind: 'playlist', id, title: name });
-          },
-          iconCover('add', theme.colors.accent, theme.colors.onAccent)
-        )}
-    </View>
+    <>
+      <View style={styles.grid}>
+        {shown.map((e) => tile(e.key, e.title, row ? e.sub : undefined, e.open, cover(e)))}
+        {many
+          ? tile('more', t('home.allPlaylists'), t('home.morePlaylists', { n: all.length - 5 }), () => setDeck(true), iconCover('ellipsis-horizontal', plainBg, theme.colors.text))
+          : (!row || all.length < 9) && tile('new', t('home.createPlaylist'), row ? t('home.newPlaylistSub') : undefined, create, iconCover('add', theme.colors.accent, theme.colors.onAccent))}
+      </View>
+      <CardDeck
+        open={deck}
+        onClose={() => setDeck(false)}
+        title={t('home.section.myPlaylists')}
+        meta={t('deck.playlistsMeta', { n: all.length })}
+        hint={t('deck.hintOpen')}
+        closeLabel={t('common.close')}
+        items={all.map((e) => ({ key: e.key, title: e.title, sub: e.sub, thumb: e.thumb, icon: e.icon, iconBg: e.iconBg }))}
+        onPick={(i) => {
+          setDeck(false);
+          all[i]?.open();
+        }}
+      />
+    </>
   );
-}
-
-// Bấm một mục "vừa nghe" / gợi ý: mở trang hoặc phát ngay
-function useOpenContext() {
-  const t = useT();
-  const { push } = useNav();
-  const { playTrack } = usePlayerPick('playTrack');
-  const startMix = (seed: Track, title: string) => {
-    if (!musicSupported) return;
-    // Phát bài gốc ngay, phần còn lại của mix nối vào khi tải xong
-    ytmusic()
-      .getUpNext(seed.id)
-      .then((songs) => {
-        const list = songs.map(toTrack);
-        const first = list[0] ?? seed;
-        playTrack(first, list.length ? list : [seed], { kind: 'mix', id: seed.id, title, thumb: seed.thumb });
-      })
-      .catch(() => playTrack(seed, [seed], { kind: 'mix', id: seed.id, title, thumb: seed.thumb }));
-  };
-  const open = (r: RecentItem) => {
-    if (r.kind === 'search' && r.track) return playTrack(r.track);
-    if (r.kind === 'liked') return push({ type: 'collection', source: 'liked', kind: 'playlist', id: 'liked', title: t('home.liked') });
-    if (r.kind === 'local') return push({ type: 'collection', source: 'local', kind: 'playlist', id: r.id, title: r.title, thumb: r.thumb });
-    if (r.kind === 'shared') return push({ type: 'collection', source: 'shared', kind: 'playlist', id: r.id, title: r.title, thumb: r.thumb });
-    if (r.kind === 'album') return push({ type: 'collection', source: 'yt', kind: 'album', id: r.id, title: r.title, thumb: r.thumb });
-    if (r.kind === 'chart' && r.id.startsWith('trending:')) return push({ type: 'collection', source: 'trending', kind: 'playlist', id: r.id, title: r.title });
-    if (r.kind === 'chart' && r.id === 'chart') return; // danh sách cũ không mở lại được
-    if (r.kind === 'playlist' || r.kind === 'chart') return push({ type: 'collection', source: 'yt', kind: 'playlist', id: r.id, title: r.title, thumb: r.thumb });
-    if (r.kind === 'artist') return push({ type: 'artist', id: r.id, name: r.title, thumb: r.thumb });
-    if (r.kind === 'mix') return startMix({ id: r.id, title: r.title, artist: '', color: '#2A2A2A', duration: 0, thumb: r.thumb }, r.title);
-  };
-  return { open, startMix };
 }
 
 // list: màn hình ngang — xếp dọc thành các ô giống "Playlist của tôi" thay vì hàng trượt ngang
@@ -404,40 +333,32 @@ function Recent({ list }: { list?: boolean }) {
   const items = useMemo(() => getRecent(12), [ver]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useMemo(() => getRecent(12), [dbv]);
   const sig = (l: RecentItem[]) => l.map((r) => `${r.kind}:${r.id}`).join('|');
-  const stale = sig(latest) !== sig(items);
   // Chưa có mục nào thì hiện ngay khi có (không bắt bấm ↻ cho lần đầu)
   useEffect(() => {
     if (!items.length && latest.length) setVer((v) => v + 1);
   }, [latest]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowRef = useRef<ScrollViewRef>(null);
-  const spin = useSharedValue(0);
-  const spinStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }] }));
+  // 11/12 (Tyson): no ↻ button. The row stays put while you use Home (tapping an old item moves it to the top of the
+  // data, the row must not jump); it refreshes itself when you come back: Home's tab shown again, or a page on top of
+  // it closed. Leaving for Feed and back remounts it, which also refreshes it
   const reload = () => {
-    spin.value = 0;
-    spin.value = withTiming(1, { duration: 500 });
     setVer((v) => v + 1);
-    rowRef.current?.scrollTo({ x: 0, animated: true });
+    rowRef.current?.scrollTo({ x: 0, animated: false });
   };
+  const stack = useNavStack();
+  const depth = stack.length;
+  const lastDepth = useRef(depth);
+  useEffect(() => {
+    if (depth < lastDepth.current && depth === 0) reload();
+    lastDepth.current = depth;
+  }, [depth]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onTabShown((tab) => tab === 'home' && reload()), []); // eslint-disable-line react-hooks/exhaustive-deps
   const { open } = useOpenContext();
+  const [deck, setDeck] = useState(false);
+  const [playingKey, setPlayingKey] = useState<string | undefined>();
+  const deckList = useMemo(() => (deck ? getRecent(30) : []), [deck]);
   const head = (
-    <SectionTitle
-      title={t('home.section.recent')}
-      right={
-        items.length ? (
-          <Tap kind="button" radius={EDIT_R} shadow="fill" onPress={reload} hitSlop={10} style={[styles.editBtn, { borderRadius: EDIT_R }]}>
-            {(p) => (
-              <>
-                <GlassFill radius={EDIT_R} solid={0.35} slab press={p} />
-                <Animated.View style={spinStyle}>
-                  <Ionicons name="refresh" size={20} color={theme.colors.text} />
-                </Animated.View>
-                {stale && <View style={[styles.staleDot, { backgroundColor: theme.colors.accent }]} />}
-              </>
-            )}
-          </Tap>
-        ) : undefined
-      }
-    />
+    <SectionTitle title={t('home.section.recent')} onPress={items.length ? () => { setPlayingKey(undefined); setDeck(true); } : undefined} />
   );
   if (!items.length) {
     return (
@@ -451,11 +372,46 @@ function Recent({ list }: { list?: boolean }) {
     search: t('kind.song'), liked: t('kind.playlist'), local: t('kind.playlist'), shared: t('kind.playlist'), playlist: t('kind.playlist'),
     album: t('kind.album'), chart: t('kind.chart'), mix: t('kind.mix'), artist: t('kind.artist'),
   };
+  // "···": everything played lately as a deck. A song plays right there (the deck stays, "Playing" on it); a playlist,
+  // album or artist opens its page
+  const recentDeck = (
+    <CardDeck
+      open={deck}
+      onClose={() => setDeck(false)}
+      title={t('home.section.recent')}
+      meta={t('deck.recentMeta', { n: deckList.length })}
+      hint={t('deck.hintPlay')}
+      closeLabel={t('common.close')}
+      playingKey={playingKey}
+      playingLabel={t('queue.nowPlaying')}
+      items={deckList.map((r) => ({
+        key: `${r.kind}:${r.id}`,
+        title: r.kind === 'liked' ? t('home.liked') : r.title,
+        sub: r.kind === 'search' ? r.track?.artist ?? label[r.kind] : label[r.kind],
+        thumb: r.kind === 'liked' ? undefined : r.thumb,
+        icon: r.kind === 'liked' ? 'heart' : 'musical-notes',
+        iconBg: r.kind === 'liked' ? '#5B3CC4' : undefined,
+        round: r.kind === 'artist',
+      }))}
+      onPick={(i) => {
+        const r = deckList[i];
+        if (!r) return;
+        if (r.kind === 'search' || r.kind === 'mix') {
+          setPlayingKey(`${r.kind}:${r.id}`);
+          open(r);
+        } else {
+          setDeck(false);
+          open(r);
+        }
+      }}
+    />
+  );
   // Màn hình ngang: ảnh bìa to, 2 cột, trải dọc xuống (giống lưới trong Thư viện)
   if (list) {
     return (
       <>
       {head}
+      {recentDeck}
       <View style={styles.grid}>
         {items.map((r) => (
           <Tap
@@ -494,29 +450,33 @@ function Recent({ list }: { list?: boolean }) {
     {head}
     <HRow scrollRef={rowRef}>
       {items.map((r) => (
-        <CoverCard
+        // Home redesign 07/12: small cover card, the kind sits in a pill on the cover, the artist under a song's title
+        <RecentCard
           key={`${r.kind}:${r.id}`}
           title={r.kind === 'liked' ? t('home.liked') : r.title}
-          subtitle={r.kind === 'search' ? `${label[r.kind]} • ${r.track?.artist ?? ''}` : label[r.kind]}
-          thumb={r.thumb}
+          subtitle={r.kind === 'search' ? r.track?.artist : undefined}
+          pill={label[r.kind]}
+          thumb={r.kind === 'liked' ? undefined : r.thumb}
           icon={r.kind === 'liked' ? 'heart' : 'musical-notes'}
+          iconBg={r.kind === 'liked' ? '#5B3CC4' : undefined}
           onPress={() => open(r)}
         />
       ))}
     </HRow>
+    {recentDeck}
     </>
   );
 }
 
-const REGIONS: TrendingRegion[] = ['ZZ', 'VN', 'KR', 'US'];
-const REGION_FLAG: Record<TrendingRegion, string> = { ZZ: '🌍', VN: '🇻🇳', KR: '🇰🇷', US: '🇺🇸' };
+export const REGIONS: TrendingRegion[] = ['ZZ', 'VN', 'KR', 'US'];
+export const REGION_FLAG: Record<TrendingRegion, string> = { ZZ: '🌍', VN: '🇻🇳', KR: '🇰🇷', US: '🇺🇸' };
 // search without accents / case: "viet" finds "Việt Nam"
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
 // Small floating country picker under (or above) the Trending block. Opens / closes with a short scale + fade from
 // the block's corner; tapping outside closes it. Only regions with a chart are listed (the chart data is collected
 // for these on the server); the search box is ready for when more countries are added
-function RegionPicker({ open, anchor, region, onPick, onClose }: {
+export function RegionPicker({ open, anchor, region, onPick, onClose }: {
   open: boolean;
   anchor: { x: number; y: number; w: number; h: number } | null;
   region: TrendingRegion;
@@ -550,7 +510,7 @@ function RegionPicker({ open, anchor, region, onPick, onClose }: {
   if (!mounted || !anchor) return null;
   const { text, textSecondary, surface, border, accent, onAccent } = theme.colors;
   const pop = popMode.on;
-  const list = REGIONS.filter((k) => !q.trim() || fold(t(`home.region.${k}`)).includes(fold(q.trim())) || k.toLowerCase().includes(fold(q.trim())));
+  const list = REGIONS.filter((k) => !q.trim() || fold(regionLabel(t, k)).includes(fold(q.trim())) || k.toLowerCase().includes(fold(q.trim())));
   const left = Math.min(Math.max(12, anchor.x), win.width - W - 12);
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent supportedOrientations={['portrait', 'landscape-left', 'landscape-right']} onRequestClose={onClose}>
@@ -589,7 +549,7 @@ function RegionPicker({ open, anchor, region, onPick, onClose }: {
                 style={[styles.regionRow, on && { backgroundColor: accent }, on && pop && { borderWidth: 2, borderColor: theme.colors.border }]}
               >
                 <Text style={{ fontSize: 20 }}>{REGION_FLAG[k]}</Text>
-                <Text style={{ flex: 1, color: on ? onAccent : text, fontSize: 15, fontWeight: on ? '800' : '600' }}>{t(`home.region.${k}`)}</Text>
+                <Text style={{ flex: 1, color: on ? onAccent : text, fontSize: 15, fontWeight: on ? '800' : '600' }}>{regionLabel(t, k)}</Text>
                 {on && <Ionicons name="checkmark" size={18} color={onAccent} />}
               </Tap>
             );
@@ -601,9 +561,25 @@ function RegionPicker({ open, anchor, region, onPick, onClose }: {
   );
 }
 
-function Trending() {
-  const { theme, setHome } = useTheme();
+// Trending on Home (redesign 07/12): the title with "···" (opens the Trending page, where the country and Week /
+// Month / Year are picked) and the top 10 as tall cover cards
+// Open an artist's page from just their name (a song's artist line): look the artist up, say so when there is no page
+function useOpenArtist() {
+  const { push } = useNav();
+  const sheet = useHomeSheet();
   const t = useT();
+  return async (full: string) => {
+    const name = full.split(',')[0].trim();
+    const ref = await findArtist(name).catch(() => null);
+    if (!ref) return sheet.toast(t('home.artistNotFound', { name }));
+    push({ type: 'artist', id: ref.id, name, thumb: ref.thumb });
+  };
+}
+
+function Trending() {
+  const { theme } = useTheme();
+  const t = useT();
+  const openArtist = useOpenArtist();
   const { track, playTrack } = usePlayerPick('track', 'playTrack');
   const songMenu = useSongMenu();
   const { push } = useNav();
@@ -611,159 +587,36 @@ function Trending() {
   const region = theme.home.trendingRegion;
   const key = `trending:${region}:${range}`;
   const r = useRemote(key, () => once(key, () => loadTrending(range, region)), true, 6 * 60 * 60 * 1000);
-  const { text, textSecondary, accent, accentText, surface, border } = theme.colors;
-  const regionName = (k: TrendingRegion) => t(`home.region.${k}`);
-  // Trending is a block like the chips (27/11): title + flag of the country it shows. Tapping it opens a small
-  // country picker; tapping outside or on the block again closes it
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const blockRef = useRef<React.ComponentRef<typeof View>>(null);
-  const [anchor, setAnchor] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const df = useDisplayFont();
-  const pop = popMode.on;
-  const togglePicker = () => {
-    if (pickerOpen) return setPickerOpen(false);
-    blockRef.current?.measureInWindow((x, y, w, h) => {
-      setAnchor({ x, y, w, h });
-      setPickerOpen(true);
-    });
-  };
-  const trendingBlock = (
-    <Tap
-      ref={blockRef}
-      kind="button"
-      radius={16}
-      shadow={pop ? 'self' : 'fill'}
-      onPress={togglePicker}
-      accessibilityLabel={`${t('home.section.trending')}, ${regionName(region)}`}
-      style={[styles.trendBlock, pop ? [{ backgroundColor: surface }, popEdge(true)] : glassShadow(0.7, theme.colors.glassTint !== 'dark')]}
-    >
-      {(p) => (
-        <>
-          {!pop && <GlassFill radius={16} solid={0.45} slab press={p} />}
-          <Text style={[styles.sectionTitle, { color: text, fontSize: 19 }, df]}>{t('home.section.trending')}</Text>
-          <Text style={{ fontSize: 20 }}>{REGION_FLAG[region]}</Text>
-          <Ionicons name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={15} color={textSecondary} />
-        </>
-      )}
-    </Tap>
-  );
-
-  const chips = (
-    <View style={{ flexDirection: 'row', gap: 6 }}>
-      {(['week', 'month', 'year'] as TrendingRange[]).map((k) => (
-        <Tap key={k} kind="button" radius={14} shadow={k === range ? 'self' : 'none'} haptic="select" onPress={() => setHome({ trendingRange: k })} style={[styles.pill, { backgroundColor: k === range ? accent : surface }, popEdge(k === range)]}>
-          <Text style={{ color: k === range ? theme.colors.onAccent : text, fontSize: 12, fontWeight: '700' }}>{t(`home.range.${k}`)}</Text>
-        </Tap>
-      ))}
-    </View>
-  );
-
   const data = r.data;
   const chartTitle = data ? data.title || t(range === 'month' ? 'home.topMonthSongs' : range === 'year' ? 'home.topYearSongs' : 'home.topWeekSongs') : '';
   const ctx = data ? { kind: 'chart' as const, id: data.playlistId ?? 'chart', title: chartTitle } : null;
   return (
     <View>
-      <View style={styles.trendHead}>
-        {trendingBlock}
-        {chips}
-      </View>
-      <RegionPicker
-        open={pickerOpen}
-        anchor={anchor}
-        region={region}
-        onPick={(k) => {
-          setHome({ trendingRegion: k });
-          setPickerOpen(false);
-        }}
-        onClose={() => setPickerOpen(false)}
-      />
-      {r.status === 'loading' &&
-        // Khung chờ đúng hình dạng danh sách, đỡ trống trơn
-        [0, 1, 2, 3, 4].map((i) => (
-          <View key={i} style={styles.rankRow}>
-            <View style={{ width: 26 }} />
-            <View style={[styles.rankThumb, { backgroundColor: surface }]} />
-            <View style={{ flex: 1, gap: 6 }}>
-              <View style={{ height: 12, width: '65%', borderRadius: 6, backgroundColor: surface }} />
-              <View style={{ height: 10, width: '40%', borderRadius: 5, backgroundColor: surface }} />
-            </View>
-          </View>
-        ))}
+      <SectionTitle title={t('home.section.trending')} onPress={() => push({ type: 'section', section: 'trending' })} />
+      {r.status === 'loading' && <Skeleton />}
       {r.status === 'error' && <Failed onRetry={r.retry} />}
       {r.status === 'done' && !data && (
-        <Text style={{ color: textSecondary, fontSize: 14 }}>
-          {t('home.trendingNone', { range: t(range === 'month' ? 'home.rangeWord.month' : 'home.rangeWord.year'), region: regionName(region) })}
+        <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>
+          {t('home.trendingNone', { range: t(range === 'month' ? 'home.rangeWord.month' : 'home.rangeWord.year'), region: regionLabel(t, region) })}
         </Text>
       )}
       {data && (
-        <>
-          <Text style={{ color: textSecondary, fontSize: 13, marginBottom: 6 }}>
-            {range === 'week'
-              ? t('home.trendingSource', { title: chartTitle, region: regionName(region) })
-              : t('home.trendingSummed', { title: chartTitle, region: regionName(region) })}
-            {data.gathering ? ` • ${t('home.trendingGathering', { have: data.gathering.have, need: data.gathering.need })}` : ''}
-          </Text>
+        <HRow>
           {data.songs.slice(0, 10).map((s, i) => (
-            <Stagger key={`${s.id}:${i}:${region}:${range}`} i={i}>
-            {popMode.on ? (
-              // Pop: three separate boxes in a row — rank, song, menu (Tyson 27/11). Playing song = accent song box
-              <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 8, marginVertical: 4 }}>
-                <View style={[styles.popBox, popInner(), { width: 44, borderRadius: squareRadius(44) }, i < 3 && { backgroundColor: accent }]}>
-                  <Text style={{ color: i < 3 ? theme.colors.onAccent : text, fontSize: 17, fontWeight: '900' }}>{i + 1}</Text>
-                </View>
-                <Tap
-                  kind="row"
-                  radius={14}
-                  testID={`trending-${i}`}
-                  onPress={() => playTrack(s, data.songs, ctx!)}
-                  onLongPress={() => songMenu(s)}
-                  style={[styles.rankRow, popRow(s.id === track.id, accent), { flex: 1, marginVertical: 0 }]}
-                >
-                  {s.thumb ? <Image source={{ uri: s.thumb }} style={[styles.rankThumb, popThumb()]} /> : <View style={[styles.rankThumb, { backgroundColor: surface }, popThumb()]} />}
-                  <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={{ color: s.id === track.id ? theme.colors.onAccent : text, fontSize: 15, fontWeight: '800' }}>{s.title}</Text>
-                    <Text numberOfLines={1} style={{ color: s.id === track.id ? theme.colors.onAccent : textSecondary, fontSize: 13 }}>{s.artist}</Text>
-                  </View>
-                </Tap>
-                <Tap kind="button" radius={squareRadius(44)} onPress={() => songMenu(s)} hitSlop={6} style={[styles.popBox, popInner(), { width: 44, borderRadius: squareRadius(44) }]}>
-                  <Ionicons name="ellipsis-horizontal" size={20} color={text} />
-                </Tap>
-              </View>
-            ) : (
-            <Tap
-              kind="row"
-              radius={12}
+            <MediaCard
+              key={`${s.id}:${i}:${region}:${range}`}
               testID={`trending-${i}`}
+              title={s.title}
+              top={s.artist}
+              playing={s.id === track.id}
+              count={`#${i + 1}`}
+              thumb={s.thumb}
               onPress={() => playTrack(s, data.songs, ctx!)}
+              onTop={() => openArtist(s.artist)}
               onLongPress={() => songMenu(s)}
-              style={styles.rankRow}
-            >
-              <Text style={{ width: 26, color: i < 3 ? accentText : textSecondary, fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{i + 1}</Text>
-              {s.thumb ? <Image source={{ uri: s.thumb }} style={styles.rankThumb} /> : <View style={[styles.rankThumb, { backgroundColor: surface }]} />}
-              <View style={{ flex: 1 }}>
-                <Text numberOfLines={1} style={{ color: s.id === track.id ? accentText : text, fontSize: 15, fontWeight: '600' }}>{s.title}</Text>
-                <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 13 }}>{s.artist}</Text>
-              </View>
-              <Tap kind="button" radius={12} onPress={() => songMenu(s)} hitSlop={12} style={{ paddingLeft: 6 }}>
-                <Ionicons name="ellipsis-horizontal" size={20} color={textSecondary} />
-              </Tap>
-            </Tap>
-            )}
-            </Stagger>
+            />
           ))}
-          {data.playlistId && (
-            <Tap
-              kind="button"
-              radius={12}
-              onPress={() =>
-                push({ type: 'collection', source: data.playlistId!.startsWith('trending:') ? 'trending' : 'yt', kind: 'playlist', id: data.playlistId!, title: chartTitle })
-              }
-              style={{ paddingVertical: 8 }}
-            >
-              <Text style={{ color: textSecondary, fontSize: 14, fontWeight: '700' }}>{t('home.seeAll')}</Text>
-            </Tap>
-          )}
-        </>
+        </HRow>
       )}
     </View>
   );
@@ -780,18 +633,16 @@ function Recommended() {
   const fallback = useRemote('home', homeFeed, tops.length === 0, 3 * 60 * 60 * 1000);
 
   if (tops.length) {
+    // Home redesign 07/12: one big card per mix, swiped sideways (the featured card of the Serene reference)
     return (
-      <HRow>
-        {tops.map((a) => (
-          <CoverCard
-            key={a.artist}
-            title={t('home.mixTitle', { artist: a.artist.split(',')[0] })}
-            subtitle={t('home.mixBecause', { artist: a.artist.split(',')[0] })}
-            thumb={a.seed.thumb}
-            onPress={() => startMix(a.seed, t('home.mixTitle', { artist: a.artist.split(',')[0] }))}
-          />
-        ))}
-      </HRow>
+      <HeroPager
+        playLabel={t('home.play')}
+        pad={PAD}
+        pages={tops.map((a) => {
+          const name = a.artist.split(',')[0];
+          return { key: a.artist, title: t('home.mixTitle', { artist: name }), line: t('home.mixBecause', { artist: name }), thumb: a.seed.thumb, onPress: () => startMix(a.seed, t('home.mixTitle', { artist: name })) };
+        })}
+      />
     );
   }
   if (fallback.status === 'loading') return <Skeleton />;
@@ -802,14 +653,87 @@ function Recommended() {
   return (
     <HRow>
       {songs.map((c, i) => (
-        <CoverCard key={`${c.id}:${i}`} title={c.title} subtitle={c.subtitle} thumb={c.thumb} onPress={() => playTrack(list[i], list)} />
+        <PickCard key={`${c.id}:${i}`} title={c.title} subtitle={c.subtitle} pill={t('kind.song')} thumb={c.thumb} onPress={() => playTrack(list[i], list)} />
       ))}
     </HRow>
   );
 }
 
-function PlaylistPicks() {
+function TopArtists() {
+  const t = useT();
+  const dbv = useDbVersion();
+  const { push } = useNav();
+  const { startMix } = useOpenContext();
+  const sheet = useHomeSheet();
+  const tops = useMemo(() => getTopArtists(30, 8), [dbv]);
+  const [refs, setRefs] = useState<Record<string, ArtistRef>>(() => {
+    const out: Record<string, ArtistRef> = {};
+    for (const a of getTopArtists(30, 8)) {
+      const hit = cacheGet<ArtistRef>(artistRefKey(a.artist.split(',')[0]));
+      if (hit) out[a.artist] = hit.value;
+    }
+    return out;
+  });
+  const missing = tops.filter((a) => !refs[a.artist]).map((a) => a.artist).join('|');
+  useEffect(() => {
+    if (!missing) return;
+    let dead = false;
+    // one lookup at a time, 4 s after Home opens, so the first seconds stay free for the dock and the list
+    const timer = setTimeout(async () => {
+      for (const full of missing.split('|')) {
+        if (dead) return;
+        try {
+          const ref = await findArtist(full.split(',')[0]);
+          if (ref && !dead) setRefs((m) => ({ ...m, [full]: ref }));
+        } catch (e) {
+          console.warn('[home:topArtists]', e);
+        }
+      }
+    }, 4000);
+    return () => {
+      dead = true;
+      clearTimeout(timer);
+    };
+  }, [missing]);
+  if (!tops.length) return null;
+  const withRef = async (full: string, run: (ref: ArtistRef) => void) => {
+    const ref = refs[full] ?? (await findArtist(full.split(',')[0]).catch(() => null));
+    // 09/12: this used to do nothing at all when the artist has no page (Follow and the card both looked dead)
+    if (!ref) return sheet.toast(t('home.artistNotFound', { name: full.split(',')[0] }));
+    if (!refs[full]) setRefs((m) => ({ ...m, [full]: ref }));
+    run(ref);
+  };
+  return (
+    <>
+      <SectionTitle title={t('home.section.topArtists')} onPress={() => push({ type: 'section', section: 'topArtists' })} />
+      <HRow>
+        {tops.map((a) => {
+          const name = a.artist.split(',')[0];
+          const ref = refs[a.artist];
+          const following = !!ref && isSaved('artist', ref.id);
+          return (
+            <ArtistCard
+              key={a.artist}
+              name={name}
+              sub={t('home.artistPlays', { n: a.plays })}
+              thumb={ref?.thumb ?? a.seed.thumb}
+              following={following}
+              followLabel={t('artist.follow')}
+              followingLabel={t('artist.following')}
+              onPress={() => withRef(a.artist, (r) => push({ type: 'artist', id: r.id, name, thumb: r.thumb }))}
+              onFollow={() => withRef(a.artist, (r) => setSaved({ kind: 'artist', id: r.id, title: name, subtitle: '', thumb: r.thumb }, !isSaved('artist', r.id)))}
+              onPlay={() => startMix(a.seed, t('home.mixTitle', { artist: name }))}
+            />
+          );
+        })}
+      </HRow>
+    </>
+  );
+}
+
+function PlaylistPicks({ side }: { side?: boolean }) {
   const { theme } = useTheme();
+  const win = useWindowDimensions();
   const t = useT();
   const { push } = useNav();
   // Chưa có tài khoản nên chưa có playlist của người dùng khác: tạm lấy playlist nổi bật của YouTube Music
@@ -822,6 +746,18 @@ function PlaylistPicks() {
   if (r.status === 'loading') return <Skeleton />;
   if (r.status === 'error') return <Failed onRetry={r.retry} />;
   if (!cards.length) return <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>{t('home.picksEmpty')}</Text>;
+  const open = (c: Card) => push({ type: 'collection', source: 'yt', kind: c.kind === 'album' ? 'album' : 'playlist', id: c.id, title: c.title, thumb: c.thumb });
+  // Portrait (redesign 07/12): the top two side by side; the rest are on the Playlist picks page (···)
+  if (side) {
+    const w = Math.floor((win.width - PAD * 2 - 12) / 2);
+    return (
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        {cards.slice(0, 2).map((c) => (
+          <PickCard key={c.id} width={w} title={c.title} subtitle={c.subtitle} pill={t(c.kind === 'album' ? 'kind.album' : 'kind.playlist')} thumb={c.thumb} onPress={() => open(c)} />
+        ))}
+      </View>
+    );
+  }
   return (
     <>
       <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: -6, marginBottom: 10 }}>
@@ -829,10 +765,11 @@ function PlaylistPicks() {
       </Text>
       <HRow>
         {cards.map((c) => (
-          <CoverCard
+          <PickCard
             key={c.id}
             title={c.title}
             subtitle={c.subtitle}
+            pill={t(c.kind === 'album' ? 'kind.album' : 'kind.playlist')}
             thumb={c.thumb}
             onPress={() => push({ type: 'collection', source: 'yt', kind: c.kind === 'album' ? 'album' : 'playlist', id: c.id, title: c.title, thumb: c.thumb })}
           />
@@ -845,7 +782,7 @@ function PlaylistPicks() {
 // ---------------------------------------------------------------------------
 // Chỉnh Home: bật/tắt khối và đổi thứ tự
 // ---------------------------------------------------------------------------
-export function EditHome({ onClose }: { onClose?: () => void }) {
+export function EditHome({ onClose, bare }: { onClose?: () => void; bare?: boolean /* inside a sheet that has its own title */ }) {
   const { theme, setHome } = useTheme();
   const t = useT();
   const { sections, hidden } = theme.home;
@@ -859,7 +796,8 @@ export function EditHome({ onClose }: { onClose?: () => void }) {
   };
   const toggle = (s: HomeSection, on: boolean) => setHome({ hidden: on ? hidden.filter((h) => h !== s) : [...hidden, s] });
   return (
-    <View style={[styles.editBox, { backgroundColor: surface }]}>
+    <View style={[styles.editBox, { backgroundColor: bare ? 'transparent' : surface }, bare && { paddingHorizontal: 20, paddingTop: 4, marginBottom: 8 } /* the custom sheet body has no padding of its own */]}>
+      {!bare && (
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
         <Text style={{ flex: 1, color: text, fontSize: 17, fontWeight: '800' }}>{t('home.edit.title')}</Text>
         {onClose && (
@@ -868,19 +806,41 @@ export function EditHome({ onClose }: { onClose?: () => void }) {
           </Tap>
         )}
       </View>
+      )}
       <Text style={{ color: textSecondary, fontSize: 13, marginBottom: 8 }}>{t('home.edit.hint')}</Text>
-      {sections.map((s, i) => (
-        <View key={s} style={styles.editRow}>
-          <Switch value={!hidden.includes(s)} onValueChange={(v) => toggle(s, v)} trackColor={{ true: accent, false: theme.colors.switchOff }} />
-          <Text style={{ flex: 1, color: text, fontSize: 15, fontWeight: '600' }}>{t(`home.section.${s}`)}</Text>
-          <Tap kind="button" radius={12} onPress={() => move(i, -1)} hitSlop={8} disabled={i === 0} style={{ opacity: i === 0 ? 0.3 : 1 }}>
-            <Ionicons name="chevron-up" size={22} color={text} />
-          </Tap>
-          <Tap kind="button" radius={12} onPress={() => move(i, 1)} hitSlop={8} disabled={i === sections.length - 1} style={{ opacity: i === sections.length - 1 ? 0.3 : 1 }}>
-            <Ionicons name="chevron-down" size={22} color={text} />
-          </Tap>
-        </View>
-      ))}
+      {/* Bento (07/12): one tile per section, two a row. Tap a tile to show / hide it; the arrows move it earlier / later */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {sections.map((s, i) => {
+          const on = !hidden.includes(s);
+          const tileFill = theme.colors.glassTint === 'dark' || theme.colors.text.toUpperCase() === '#FFFFFF' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
+          return (
+            <Tap
+              key={s}
+              kind="card"
+              radius={20}
+              haptic="select"
+              onPress={() => toggle(s, !on)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={t(`home.section.${s}`)}
+              style={[styles.editTile, { backgroundColor: tileFill }, on && { borderWidth: 1.5, borderColor: accent }]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={on ? accentText : textSecondary} />
+                <View style={{ flexDirection: 'row', gap: 2 }}>
+                  <Tap kind="button" radius={12} onPress={() => move(i, -1)} hitSlop={6} disabled={i === 0} accessibilityLabel="move earlier" style={{ opacity: i === 0 ? 0.25 : 1, padding: 2 }}>
+                    <Ionicons name="chevron-back" size={18} color={text} />
+                  </Tap>
+                  <Tap kind="button" radius={12} onPress={() => move(i, 1)} hitSlop={6} disabled={i === sections.length - 1} accessibilityLabel="move later" style={{ opacity: i === sections.length - 1 ? 0.25 : 1, padding: 2 }}>
+                    <Ionicons name="chevron-forward" size={18} color={text} />
+                  </Tap>
+                </View>
+              </View>
+              <Text numberOfLines={2} style={{ color: on ? text : textSecondary, fontSize: 15, fontWeight: '700' }}>{t(`home.section.${s}`)}</Text>
+            </Tap>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -893,23 +853,92 @@ function greetingKey() {
   return 'home.greet.evening' as const;
 }
 
+// The Song sections as one memoised block (07/12 log: each Live / Song / Feed switch or return to Home re-rendered
+// Home, and every section with it, 60–110 ms plus a ~110 ms native stall). With stable props it is skipped entirely
+// when only the tab changes; each section still updates on its own data.
+const SongSections = React.memo(function SongSections({ sections, landscape }: { sections: HomeSection[]; landscape: boolean }) {
+  const t = useT();
+  const { push } = useNav();
+  const { theme } = useTheme();
+  const one = (s: HomeSection) => {
+    switch (s) {
+      case 'myPlaylists':
+        return <MyPlaylists row={!landscape} />;
+      case 'recent':
+        return <Recent list={landscape} />;
+      case 'moments':
+        return <MomentsSection Title={SectionTitle} />;
+      case 'trending':
+        return <Trending />;
+      case 'topArtists':
+        return <TopArtists />;
+      case 'recommended':
+        return (
+          <>
+            <SectionTitle title={t('home.section.recommended')} onPress={() => push({ type: 'section', section: 'forYou' })} />
+            <Recommended />
+          </>
+        );
+      case 'playlistPicks':
+        return (
+          <>
+            <SectionTitle title={t('home.section.playlistPicks')} onPress={() => push({ type: 'section', section: 'picks' })} />
+            <PlaylistPicks side={!landscape} />
+          </>
+        );
+    }
+  };
+  return (
+    <>
+      {sections.map((s, i) => (
+        <View key={s} style={{ marginTop: i === 0 ? 0 : 30 }}>
+          {one(s)}
+        </View>
+      ))}
+      {sections.length === 0 && <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>{t('home.allHidden')}</Text>}
+    </>
+  );
+});
+const RoomsPanelMemo = React.memo(RoomsPanel);
+
 export function HomeScreen() {
   const df = useDisplayFont();
   const { theme, landscape } = useTheme();
   const t = useT();
   const pad = useContentInsets();
   const { push } = useNav();
-  const [tab, setTabState] = useState<HomeTab>(lastHomeTab);
+  const [tab, setTabState] = useState<HomeTab>(lastHomeTab === 'rooms' ? 'forYou' : lastHomeTab);
+  const builtTabs = useRef(new Set<string>()); // Home tabs already built: kept and only hidden when another is open (07/12)
   const tabChanged = useRef(false); // false until the first tab change, so opening the app does not slide
   const tabDir = useRef<1 | -1>(1); // which way the last tab change went, so the new content slides in from that side
   const switchedAt = useRef(0); // when the tab last changed: only rows that mount right then slide in
+  // Song <-> Feed swap (08/12, Tyson's recording + log 17:11: the page cut over ~0.4 s after the bar, no motion).
+  // Both pages stay built and are only shown / hidden, so nothing "enters" any more and the old slide never ran.
+  // Now the page that comes on screen slides in from its side (UI thread). Slide only, never a fade: iOS Liquid
+  // Glass does not redraw after its parent has been see-through (see the note on `enter` below).
+  const [bubbleH, setBubbleH] = useState(BUBBLE_MIN); // Alex's bubble: the page keeps this much room under the header
+  const swapX = useSharedValue(0); // sideways offset of the page under the bar while it comes in
+  const reduceSwap = useReducedMotion();
   const setTab = (v: HomeTab) => {
+    if (v === lastHomeTab) return;
     tabChanged.current = true;
     switchedAt.current = Date.now();
     tabDir.current = HOME_TABS.indexOf(v) >= HOME_TABS.indexOf(lastHomeTab) ? 1 : -1;
     lastHomeTab = v;
     setTabState(v);
   };
+  const glassLayer = useGlassLayer();
+  useLayoutEffect(() => {
+    if (!tabChanged.current) return; // first show: no motion
+    // the cards of both pages just changed place (one tucked away, one brought back): every glass looks right now
+    // instead of at its next slow check (a still glass only looks every 8th frame), so no refraction is left behind
+    if (glassLayer) glassLayer.wake.value = glassLayer.wake.value + 1;
+    // runs after the new page is committed, so the fade starts once it is really there
+    if (reduceSwap) return;
+    swapX.value = tabDir.current * 48;
+    swapX.value = withTiming(0, { duration: 240, easing: Easing.bezier(0.23, 1, 0.32, 1) });
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const swapStyle = useAnimatedStyle(() => ({ transform: [{ translateX: swapX.value }] }));
   // dock Apple Music: cuộn xuống thì thu dock, cuộn lên thì mở lại
   const homeY = useSharedValue(0);
   const dockScroll = useAnimatedScrollHandler((e) => {
@@ -918,6 +947,7 @@ export function HomeScreen() {
   useDockCollapse(homeY);
   const swAnchor = useSharedValue(0); // where the Live / Song / Feed bar's slot starts inside the scrolling content
   const listRef = useRef<any>(null); // the one portrait list (For You, Rooms and Community share it)
+  useEffect(() => registerBenchScroll('home', (y) => listRef.current?.scrollToOffset?.({ offset: y, animated: false })), []); // Lab scroll benchmark
   // Another tab: the list goes back to the top, so the stored offset (and the small pill) reset too
   useEffect(() => {
     listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
@@ -934,6 +964,14 @@ export function HomeScreen() {
     []
   );
   const offline = useOffline();
+  // Top row (07/12): Donate on the left, Live / Song / Feed in the middle, the filter + avatar capsule on the right.
+  // The capsule and the bar stay at the top while the page scrolls; the bar shrinks to a pill next to the capsule.
+  // The capsule's three lines open "Edit Home" (show / hide and reorder sections; it left Settings)
+  const { width: winW } = useWindowDimensions();
+  const rowTop = pad.top + HEADER_GAP; // where the list's content starts (its top padding), = the top row
+  const sheet = useHomeSheet();
+  const openHomeFilter = () => sheet.openCustom({ title: t('home.edit.title'), icon: 'options-outline' }, () => <EditHome bare />);
+  const homeFiltered = theme.home.hidden.length > 0;
   useRenderProbe('Home', { theme, landscape, t, pad, push, offline });
   // Xoay máy (dọc ⇄ ngang): bố cục Home đổi hẳn (một cột ⇄ hai cột) nên dựng lại từ đầu → trước đây các khối "nhảy" sang
   // chỗ mới. Giờ ngay sau khi xoay, từng khối nảy vào chỗ của mình, lần lượt cách nhau 45ms (~0,5 giây cả màn):
@@ -979,27 +1017,33 @@ export function HomeScreen() {
   };
   // Offline: chỉ giữ các mục đọc được từ máy (playlist của mình, nghe gần đây), thêm "Nhạc đã tải" lên đầu
   const visible = theme.home.sections.filter((s) => !theme.home.hidden.includes(s) && (!offline || s === 'myPlaylists' || s === 'recent'));
+  const visibleKey = visible.join(',');
+  const visibleStable = useMemo(() => visible, [visibleKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const render = (s: HomeSection) => {
     switch (s) {
       case 'myPlaylists':
-        return <MyPlaylists />;
+        return <MyPlaylists row={!landscape} />;
       case 'recent':
-        return <Recent list={landscape} />;
+        return <Recent /* Home C sideways (10/12): a shelf on the wide right side, like upright */ />;
+      case 'moments':
+        return <MomentsSection Title={SectionTitle} />;
       case 'trending':
         return <Trending />;
+      case 'topArtists':
+        return <TopArtists />;
       case 'recommended':
         return (
           <>
-            <SectionTitle title={t('home.section.recommended')} />
+            <SectionTitle title={t('home.section.recommended')} onPress={() => push({ type: 'section', section: 'forYou' })} />
             <Recommended />
           </>
         );
       case 'playlistPicks':
         return (
           <>
-            <SectionTitle title={t('home.section.playlistPicks')} />
-            <PlaylistPicks />
+            <SectionTitle title={t('home.section.playlistPicks')} onPress={() => push({ type: 'section', section: 'picks' })} />
+            <PlaylistPicks side={!landscape} />
           </>
         );
     }
@@ -1007,23 +1051,24 @@ export function HomeScreen() {
 
   // Portrait: the Live / Song / Feed bar floats over the list (HomeSwitcher); the header keeps an empty slot for it and
   // tells it where that slot is. Landscape: the bar sits in the left column like any other row
+  const openSupport = useCallback(() => push({ type: 'support' }), [push]);
   const header = (from: 'up' | 'left') => (
     <Animated.View
       entering={enter(0, from)}
       style={{ marginBottom: 22 }}
       onLayout={(e) => {
         // portrait: the list's top padding comes before its header and is not counted in y
-        if (!landscape) swAnchor.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height - SWITCH_H + pad.top + 16;
+        if (!landscape) swAnchor.value = e.nativeEvent.layout.y + rowTop;
       }}
     >
-      <HomeBento greeting={t(greetingKey())} landscape={landscape} onSupport={() => push({ type: 'support' })} fontStyle={df} />
-      {!offline && (landscape ? (
+      <HomeBento noGreeting greeting={t(greetingKey())} landscape={landscape} onDonate={openSupport} fontStyle={df} />
+      {/* room for Alex's speech bubble, which floats over this spot (AlexBubble below) */}
+      {!landscape && <View style={{ height: bubbleH + 6 }} />}
+      {!offline && landscape && (
         <View style={{ marginTop: 14 }}>
           <HomeSwitcher value={tab} onChange={setTab} floating={false} />
         </View>
-      ) : (
-        <View style={{ height: SWITCH_H, marginTop: 14 }} />
-      ))}
+      )}
     </Animated.View>
   );
   const community = tab === 'community' && !offline;
@@ -1035,25 +1080,33 @@ export function HomeScreen() {
       </Animated.View>
     ));
 
-  // Màn hình ngang: trái = lời chào + Playlist của tôi + Nghe gần đây (xếp dọc), phải = các mục còn lại. Mỗi bên cuộn riêng
+  // Sideways = Home C (10/12): a fixed left column (Alex, the Live / Song / Feed bar, every playlist of mine as a list)
+  // and the other sections scrolling on the right. Each side scrolls on its own
   if (landscape) {
-    const LEFT: HomeSection[] = ['myPlaylists', 'recent'];
-    const leftList = visible.filter((s) => LEFT.includes(s));
-    const rightList = visible.filter((s) => !LEFT.includes(s));
+    const rightList = visible.filter((s) => s !== 'myPlaylists');
+    const mineShown = visible.includes('myPlaylists');
     return (
+      <View style={{ flex: 1 }}>
       <SplitPane
         noEnter
-        ratio={0.46}
+        leftWidth={Math.round(Math.min(250, Math.max(210, winW * 0.26)))}
+        divider
         left={
           <>
             {header('left')}
             {offline && <Downloaded />}
-            {!community && !rooms && blocks(leftList, 'left')}
-            {visible.length === 0 && <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>{t('home.allHidden')}</Text>}
+            {mineShown && <MyPlaylists side />}
           </>
         }
-        right={<Animated.View key={tab} entering={switchEnter()} style={{ paddingTop: 4 }}>{community ? <CommunityInline /> : rooms ? <RoomsPanel /> : blocks(rightList, 'right', 0)}</Animated.View>}
+        right={
+          <Animated.View key={tab} entering={switchEnter()} style={{ paddingTop: CLUSTER_H + 12 }}>
+            {community ? <CommunityInline /> : rooms ? <RoomsPanel /> : blocks(rightList, 'right', 0)}
+            {!community && !rooms && visible.length === 0 && <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>{t('home.allHidden')}</Text>}
+          </Animated.View>
+        }
       />
+      <TabHeader top={pad.top + 2} center={<View />} right={<StreakAvatar badge={false} />} />
+      </View>
     );
   }
 
@@ -1068,39 +1121,54 @@ export function HomeScreen() {
       }}
       y={homeY}
       anchor={swAnchor}
-      stickTop={pad.top + 6}
+      stickTop={rowTop}
+      slot={{ left: HEADER_SIDE, right: winW - HEADER_SIDE, center: winW / 2 }}
     />
   );
 
   // Portrait: ONE list for all three tabs, so the header (greeting + tab buttons) stays mounted and still while the tab
   // changes (05/12: Community used its own list, so the header was built again and slid in with it — the buttons glitched).
   // For You and Rooms sit under the header; Community's posts are the list's rows
-  const rowEnter = (index: number) => (index < 6 && Date.now() - switchedAt.current < 400 ? switchEnter() : undefined);
-  const body = community ? null : rooms ? (
-    <Animated.View key="rooms" entering={switchEnter()}>
-      <RoomsPanel />
-    </Animated.View>
-  ) : (
-    <Animated.View key="forYou" entering={switchEnter()}>
+  const forYouShown = !community && !rooms;
+  const forYouBodyEl = (
+    <View pointerEvents={forYouShown ? 'auto' : 'none'} accessibilityElementsHidden={!forYouShown} importantForAccessibility={forYouShown ? 'auto' : 'no-hide-descendants'} style={forYouShown ? undefined : TUCKED}>
+    <Animated.View style={swapStyle}>
       {offline && (
         <View style={{ marginBottom: 30 }}>
           <Downloaded />
         </View>
       )}
-      {visible.map((s, i) => (
-        <Animated.View key={s} entering={enter(i + 1, 'up')} style={{ marginTop: i === 0 ? 0 : 30 }}>
-          {render(s)}
-        </Animated.View>
-      ))}
-      {visible.length === 0 && <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>{t('home.allHidden')}</Text>}
+      <SongSections sections={visibleStable} landscape={landscape} />
     </Animated.View>
+    </View>
+  );
+  // 07/12: Song and Live stay built once opened and are only hidden, so switching back is instant (rebuilding Song's
+  // sections took ~80 ms of React plus ~130 ms of native mounting on every switch, the "delay" Tyson felt)
+  if (rooms) builtTabs.current.add('rooms');
+  if (forYouShown) builtTabs.current.add('forYou');
+  const body = (
+    <>
+      {builtTabs.current.has('rooms') && (
+        <View style={{ display: rooms ? 'flex' : 'none' }}>
+          <RoomsPanelMemo />
+        </View>
+      )}
+      {builtTabs.current.has('forYou') && forYouBodyEl}
+    </>
   );
   return (
     <View style={{ flex: 1 }}>
       <GlassScroll y={homeY}>
-        <HomeList header={header('up')} body={body} community={community} onScroll={dockScroll} listRef={listRef} rowEnter={rowEnter} />
+        <Prof id="Home.list">
+          <HomeList header={header('up')} body={body} community={community} onScroll={dockScroll} listRef={listRef} swapStyle={swapStyle} />
+        </Prof>
       </GlassScroll>
-      {pill}
+      {/* scroll-edge fade: above the list, under the switch and the header row */}
+      <ScrollEdge y={homeY} top={rowTop} />
+      <AlexBubble y={homeY} top={rowTop + SWITCH_H + 10} width={winW - 32} onHeight={setBubbleH} />
+      <Prof id="Home.bar">{pill}</Prof>
+      {/* 08/12 header: Alex left, the Song / Feed switch (pill above) centred, avatar with streak right */}
+      <TabHeader top={rowTop + (SWITCH_H - HEADER_H) / 2} center={<View />} right={<StreakAvatar badge={false} />} />
     </View>
   );
 }
@@ -1120,7 +1188,11 @@ const styles = StyleSheet.create({
   greeting: { flex: 1, fontSize: 26, fontWeight: '800' },
   donateBtn: { height: 38, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   editBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  moreBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  chipName: { fontSize: 13, fontWeight: '700' },
+  chipSub: { fontSize: 11.5, marginTop: 1 },
   editBox: { borderRadius: 12, padding: 14, marginBottom: 24 },
+  editTile: { flexBasis: '46%', flexGrow: 1, height: 96, borderRadius: 20, borderCurve: 'continuous', padding: 14, justifyContent: 'space-between' },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8 },
   sectionTitle: { fontSize: 20, fontWeight: '800', flexShrink: 1 },
@@ -1129,42 +1201,82 @@ const styles = StyleSheet.create({
   bigItem: { width: '48.4%', marginBottom: 14 },
   bigCover: { width: '100%', aspectRatio: 1, borderRadius: 8 },
   // Ô playlist = tấm kính nhỏ (giống dock): ảnh bìa nằm lọt bên trong, cách mép kính 6px
+  chipRow: { width: 160, marginVertical: 2 },
   chip: { width: '48.8%', height: 62, borderRadius: CHIP_R, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', padding: 6 },
+  chipWide: { width: '100%', height: 58 },
   chipCover: { width: 50, height: 50, borderRadius: CHIP_R - 6, borderCurve: 'continuous', overflow: 'hidden' },
   chipTitle: { flex: 1, marginHorizontal: 10, fontSize: 13, fontWeight: '700' },
-  cardTitle: { marginTop: 8, fontSize: 14, fontWeight: '700' },
-  pill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
+  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14 },
   staleDot: { position: 'absolute', top: 6, right: 6, width: 7, height: 7, borderRadius: 4 },
-  regionBox: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth },
+  regionBox: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth },
   regionList: { position: 'absolute', top: '100%', left: 0, marginTop: 6, minWidth: 190, borderRadius: 14, borderCurve: 'continuous', paddingVertical: 4, transformOrigin: 'left top' },
   regionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, height: 44, borderRadius: 11, marginTop: 4 },
   regionPop: { position: 'absolute', padding: 8, borderRadius: 16, borderCurve: 'continuous' },
   regionSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 11, paddingHorizontal: 10 },
   trendHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', rowGap: 10, columnGap: 8, marginBottom: 12 },
   trendBlock: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 10, paddingVertical: 8, borderRadius: 16 },
-  rankRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  rankRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   rankThumb: { width: 46, height: 46, borderRadius: 4 },
   popBox: { alignItems: 'center', justifyContent: 'center' },
 });
 
+// the page's refraction layer (Skia: never loaded on web, same guard as App.tsx)
+const useGlassLayer: () => { wake: { value: number } } | null =
+  Platform.OS === 'web' ? () => null : require('../components/glass/GlassLayer').useGlassLayer;
+const KEEP_POSTS = 4; // posts that stay built (hidden) while Song is showing: what fills the first screen of Feed
+const noRefresh = () => {};
+// How Home hides the page that is not chosen (Song or Feed), 08/12. NOT display: none any more.
+// Log 17:22: every switch still froze the screen ~140 ms about 0.1 s after the tap, although React now only flips a
+// style. Cause (expo-image, ImageView.swift): an image view reloads its picture whenever its size goes from empty to
+// not empty — and display: none gives every view under it an empty size. So each time Song came back, all of its
+// ~50 covers (several of them blurred) were loaded, processed and cross-faded again on the main thread.
+// Hidden content now keeps its size: its wrapper takes no room (height 0, clipped) and is pushed far off screen,
+// so nothing is drawn, glass does not refract there, and no image notices anything.
+const TUCKED = { height: 0, overflow: 'hidden', transform: [{ translateX: 20000 }] } as const;
 // Portrait Home list: the header (greeting + tab buttons) on top, then For You / Rooms (`body`), or Community's posts as
 // rows. Posts load the first time Community opens and stay while other tabs show. Pull to refresh and older posts on
 // Community only
 function HomeList({
-  header, body, community, onScroll, listRef, rowEnter,
+  header, body, community, onScroll, listRef, swapStyle,
 }: {
   header: React.ReactNode;
   body: React.ReactNode;
   community: boolean;
   onScroll: ReturnType<typeof useAnimatedScrollHandler>;
   listRef?: React.Ref<any>;
-  rowEnter: (index: number) => any;
+  swapStyle: any; // the slide shared by everything under the bar (HomeScreen: Song <-> Feed swap)
 }) {
   const { theme } = useTheme();
   const pad = useContentInsets();
-  const { posts, error, refreshing, more, refresh, loadMore } = useFeed(20, community);
+  // 07/12: once Feed has been opened its posts and follow row stay built and are only hidden on Song / Live, so
+  // switching back does not build them again (that was most of the lag between the bar and the page)
+  const feedBuilt = useRef(false);
+  if (community) feedBuilt.current = true;
+  const { posts, error, refreshing, more, refresh, loadMore } = useFeed(20, feedBuilt.current);
   const { accent, accentText } = theme.colors;
-  const rows = community ? (posts ?? []) : [];
+  const allRows = feedBuilt.current ? (posts ?? []) : [];
+  // On Song the hidden posts take no room (height 0), so the list believed its screen was empty and kept building more
+  // and more posts under the Song page — 5 to 9 new posts mounted during every switch to Song (log 08/12 17:33), right
+  // while the page was sliding in. On Song the list now only keeps the first few posts (already built, hidden); the
+  // rest come back, below the fold, when Feed is opened again.
+  const kept = useMemo(() => allRows.slice(0, KEEP_POSTS), [allRows]);
+  const rows = community ? allRows : kept;
+  const refreshFeed = useCallback(() => refresh(true), [refresh]);
+  const hide = community ? undefined : TUCKED; // see TUCKED: hidden, but never an empty size
+  // a stable renderItem: with an inline one every visible post was drawn again on each tab switch (08/12 log)
+  const renderPost = useCallback(
+    ({ item }: { item: Post }) => (
+      // every row follows the page's swap slide; nothing here changes between renders, so posts are not drawn again
+      <View pointerEvents={hide ? 'none' : 'auto'} accessibilityElementsHidden={!!hide} importantForAccessibility={hide ? 'no-hide-descendants' : 'auto'} style={hide}>
+        <Animated.View style={swapStyle}>
+          <Prof id="Home.post">
+            <LoopPost post={item} />
+          </Prof>
+        </Animated.View>
+      </View>
+    ),
+    [hide, swapStyle]
+  );
   return (
     <Animated.FlatList
       ref={listRef}
@@ -1176,22 +1288,43 @@ function HomeList({
       keyboardShouldPersistTaps="handled"
       onEndReached={community ? loadMore : undefined}
       onEndReachedThreshold={0.6}
-      refreshControl={community ? <RefreshControl refreshing={refreshing} onRefresh={() => refresh(true)} tintColor={accent} colors={[accent]} /> : undefined}
-      contentContainerStyle={{ paddingTop: pad.top + 16, paddingBottom: pad.bottom + pad.endPadding, paddingLeft: pad.left + PAD, paddingRight: pad.right + PAD }}
+      // feed posts are heavy (big cover, comments): mount a few at a time so switching to Feed doesn't stall (07/12 log)
+      initialNumToRender={3}
+      maxToRenderPerBatch={3}
+      windowSize={7}
+      // ALWAYS present (log 08/12 17:11: every Song <-> Feed switch built the header, the Song sections and all posts
+      // again, 80-200 ms of JS plus a 130-200 ms stall). On iOS the refresh control is a child of the scroll view next
+      // to the content; adding / removing it moved the content to another child slot, so React threw the whole list
+      // content away and mounted it again. On Song it stays, invisible and doing nothing.
+      refreshControl={
+        <RefreshControl
+          refreshing={community && refreshing}
+          onRefresh={community ? refreshFeed : noRefresh}
+          tintColor={community ? accent : 'transparent'}
+          colors={[community ? accent : 'transparent']}
+          progressBackgroundColor={community ? undefined : 'transparent'}
+          enabled={community}
+        />
+      }
+      contentContainerStyle={{ paddingTop: pad.top + HEADER_GAP, paddingBottom: pad.bottom + pad.endPadding, paddingLeft: pad.left + PAD, paddingRight: pad.right + PAD }}
       ListHeaderComponent={
         <>
-          {header}
-          {body}
+          <Prof id="Home.header">{header}</Prof>
+          <Prof id="Home.song+live">{body}</Prof>
+          {feedBuilt.current && (
+            <View pointerEvents={hide ? 'none' : 'auto'} accessibilityElementsHidden={!!hide} importantForAccessibility={hide ? 'no-hide-descendants' : 'auto'} style={hide}>
+              <Animated.View style={swapStyle}>
+                <Prof id="Home.followRow">
+                  <FollowRow />
+                </Prof>
+              </Animated.View>
+            </View>
+          )}
         </>
       }
       ListEmptyComponent={community ? <CommunityEmpty posts={posts} error={error} refresh={() => refresh()} /> : undefined}
       ListFooterComponent={community && posts?.length && more ? <ActivityIndicator color={accentText} style={{ marginVertical: 16 }} /> : undefined}
-      renderItem={({ item, index }) => (
-        // only the first rows, and only right after the tab changed, slide in with the tab (never while scrolling)
-        <Animated.View entering={rowEnter(index)}>
-          <PostCard post={item} showDivider={index < rows.length - 1} />
-        </Animated.View>
-      )}
+      renderItem={renderPost}
     />
   );
 }

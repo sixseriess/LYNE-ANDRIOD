@@ -1,7 +1,7 @@
 import type { Track } from './mock';
 import type { TrendingRegion } from '../theme/types';
 
-// Top Tháng / Năm: YouTube Music chỉ có bảng xếp hạng tuần → server LYNE (Supabase, Edge Function trending-sync) lưu
+// Top Tháng / Năm: YouTube Music chỉ có bảng xếp hạng tuần → server ZYX (Supabase, Edge Function trending-sync) lưu
 // bảng xếp hạng tuần của YouTube Charts mỗi ngày rồi cộng dồn: Tháng = các tuần trong 31 ngày gần nhất, Năm = 365 ngày.
 // Mới chạy thì chưa đủ tuần (gathering: đã có / cần bao nhiêu tuần)
 export type SummedRange = 'week' | 'month' | 'year';
@@ -21,7 +21,7 @@ export async function loadTrendingSummed(range: SummedRange, region: TrendingReg
 }
 
 // Top TUẦN: bảng xếp hạng tuần mới nhất server đã lưu (đúng bảng "Top songs" của YouTube Charts, theo hạng)
-export async function loadTrendingWeek(region: TrendingRegion, limit = 50): Promise<SummedTrending | null> {
+export async function loadTrendingWeek(region: TrendingRegion, limit = 50, allowStale = false): Promise<SummedTrending | null> {
   const { supabase } = require('../backend/supabase') as typeof import('../backend/supabase');
   const { data, error } = await supabase
     .from('trending_weekly')
@@ -34,6 +34,11 @@ export async function loadTrendingWeek(region: TrendingRegion, limit = 50): Prom
   const rows = (data ?? []) as { week_start: string; video_id: string; title: string; artist: string | null; thumb: string | null }[];
   if (!rows.length) return null;
   const latest = rows[0].week_start;
+  // 09/12: the server's daily copy of YouTube Charts stopped on 17/11 (YouTube answers 403 to the sync function), and
+  // the app went on showing that old week as "this week". A week older than 18 days is not used: the caller then
+  // reads the chart straight from YouTube Music's own Charts page.
+  // (allowStale: the caller found nothing newer anywhere and would rather show the old week than an empty row)
+  if (!allowStale && Date.now() - Date.parse(`${latest}T00:00:00Z`) > 18 * 864e5) return null;
   const songs: Track[] = rows
     .filter((r) => r.week_start === latest)
     .slice(0, limit)

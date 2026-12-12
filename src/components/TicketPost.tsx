@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './T';
 import { Tap } from './Tap';
 import Svg, { Line, Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -106,7 +107,7 @@ export function TicketShell({ torn, onBodyPress, stubColor, stub, children }: { 
       <Animated.View style={[{ flex: 1 }, bodyStyle]} onLayout={onB}>
         {bs.w > 0 && <PieceSvg side="body" w={bs.w} h={bs.h} look={look.body} torn={torn} />}
         {/* the ticket's paper shape is drawn by the SVG behind: a soft highlight on press, no movement (the tear animates it) */}
-        <Tap kind="row" radius={10} onPress={onBodyPress} style={styles.body}>
+        <Tap kind="row" radius={12} onPress={onBodyPress} style={styles.body}>
           {children}
         </Tap>
       </Animated.View>

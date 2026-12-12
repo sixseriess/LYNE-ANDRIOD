@@ -1,12 +1,23 @@
+import { CookieAvatar } from '../components/kit/Cookie';
+import { skinMode, isMat, matChip } from '../theme/skin';
+import { EASE_IN_OUT } from '../theme/motion';
+import { FrostFill } from '../components/kit/FrostFill';
+import { EASE_OUT } from '../theme/motion';
 import { SplitPane } from '../components/SplitPane';
+import { HEADER_GAP, HEADER_H, TabHeader } from '../components/TabHeader';
 import { useRotateEnter } from '../components/rotateEnter';
-import { onSearchFocusRequest } from './searchFocus';
+import { onSearchFocusRequest, takePeopleRequest } from './searchFocus';
 import { useRenderProbe } from '../components/JankMonitor';
 import { Tap } from '../components/Tap';
 import { Stagger } from '../components/Stagger';
+import { DiscoverGrid, DiscoverSide, SearchDiscover, useDiscover } from '../components/search/SearchDiscover';
+import RNMaskedView from '@react-native-masked-view/masked-view';
+import { SearchFocus } from '../components/search/SearchFocus';
+import { SearchRail } from '../components/search/SearchRail';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import RAnimated, { Easing as REasing, FadeInDown, FadeInUp, FadeOutDown, FadeOutUp, useAnimatedScrollHandler, useSharedValue as useRShared } from 'react-native-reanimated';
+import { ActivityIndicator, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/T';
+import RAnimated, { Easing as REasing, FadeInDown, FadeInUp, FadeOutDown, FadeOutUp, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue as useRShared, withRepeat, withTiming } from 'react-native-reanimated';
 import { useDockCollapse } from '../components/dockCollapse';
 import { BlurView } from 'expo-blur';
 import { useGlass, GlassFill, glassShadow, squareRadius } from '../components/Glass';
@@ -23,9 +34,9 @@ import { cacheGet, cacheSet, kvGet, kvSet, useDbVersion } from '../data/db';
 import { searchUsers, UserRow } from '../data/community';
 
 // Lịch sử tìm kiếm: các từ khoá gần đây (mới nhất trước), hiện khi bấm vào ô tìm kiếm còn trống
+// the library's types do not match React 19 yet, so it is cast to use it as a normal component
+const MaskedView = RNMaskedView as unknown as React.ComponentType<any>;
 const HISTORY = 'search:history';
-const EASE_OUT = REasing.bezier(0.23, 1, 0.32, 1);
-const EASE_IN_OUT = REasing.bezier(0.77, 0, 0.175, 1);
 const HISTORY_MAX = 12;
 const addHistory = (q: string) => {
   const v = q.trim();
@@ -128,9 +139,16 @@ function warmUp() {
 
 export function SearchScreen() {
   const df = useDisplayFont();
-  // dock LYNE: chạm thanh "Search" → sang đây và bật bàn phím
+  // dock ZYX: chạm thanh "Search" → sang đây và bật bàn phím
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  useEffect(() => onSearchFocusRequest(() => inputRef.current?.focus()), []);
+  useEffect(
+    () =>
+      onSearchFocusRequest(() => {
+        if (takePeopleRequest()) setUserMode(true); // Find friends: pressing Search looks for people
+        inputRef.current?.focus();
+      }),
+    []
+  );
   // dock Apple Music: cuộn xuống thì thu dock, cuộn lên thì mở lại
   const searchY = useRShared(0);
   const dockScroll = useAnimatedScrollHandler((e) => {
@@ -138,6 +156,7 @@ export function SearchScreen() {
   });
   useDockCollapse(searchY);
   const { theme, landscape } = useTheme();
+  const disc = useDiscover(landscape); // sideways: the discover block is split over the two columns
   const rotEnter = useRotateEnter();
   useEffect(() => {
     const id = setTimeout(warmUp, 250); // để màn hình Tìm kiếm hiện ra trước rồi mới làm
@@ -285,8 +304,9 @@ export function SearchScreen() {
   const onSuggestItem = (it: SuggestItem) => {
     Keyboard.dismiss();
     if (it.song) {
-      const playable = (suggest?.items ?? []).filter((x) => x.song).map((x) => toTrack(x.song!));
-      playTrack(toTrack(it.song), playable);
+      // Only this song goes in the queue (Tyson 07/12: playing "love me not" queued every search result); Autoplay
+      // then adds songs that fit after it
+      playTrack(toTrack(it.song), [toTrack(it.song)]);
       return;
     }
     // Album / playlist: mở trang danh sách bài. Nghệ sĩ: mở trang nghệ sĩ
@@ -345,37 +365,81 @@ export function SearchScreen() {
   };
 
   // Kết quả hàng đầu: thẻ lớn
-  const renderTop = (top: Card, playable: Track[]) => (
-                    <Tap
-                      kind="card"
-                      radius={10}
-                      onPress={() => (top.song ? playTrack(toTrack(top.song), [toTrack(top.song), ...playable]) : openCard(top))}
-                      onLongPress={top.song ? () => songMenu(toTrack(top.song!)) : undefined}
-                      style={[styles.topCard, { backgroundColor: theme.colors.surface }]}
-                    >
-                      {top.thumb ? (
-                        <Image source={{ uri: top.thumb }} style={{ width: 84, height: 84, borderRadius: top.kind === 'artist' ? 42 : 6 }} />
-                      ) : (
-                        <View style={{ width: 84, height: 84, borderRadius: 6, backgroundColor: theme.colors.skeleton }} />
-                      )}
-                      <View style={{ flex: 1 }}>
-                        <Text numberOfLines={2} style={{ color: top.song?.id === track.id ? accentText : text, fontSize: 20, fontWeight: '800' }}>{top.title}</Text>
-                        <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 13, marginTop: 4 }}>{top.subtitle}</Text>
-                      </View>
-                      {top.song && (
-                        <View style={[styles.topPlay, { borderRadius: squareRadius(40), backgroundColor: accent }]}>
-                          <Ionicons name="play" size={20} color={theme.colors.onAccent} style={{ marginLeft: 2 }} />
-                        </View>
-                      )}
-                    </Tap>
-                  );
+  // compact (sideways, 12/12): one line high — cover, text, a round Play on the right — so the short screen keeps room
+  // for the artists under it
+  const renderTop = (top: Card, playable: Track[], compact = false) => {
+    const round = top.kind === 'artist';
+    // 08/12 (Tyson): a song as top result plays alone, so Autoplay fills the queue with recommendations; before, the
+    // other search results (mostly re-uploads / slowed versions of the same song) became the queue
+    const list = top.song ? [toTrack(top.song)] : playable;
+    const play = (shuffle: boolean) => {
+      if (!list.length) return openCard(top);
+      const l = shuffle ? [...list].sort(() => Math.random() - 0.5) : list;
+      playTrack(l[0], l);
+    };
+    if (compact)
+      return (
+        <Tap kind="card" radius={22} onPress={() => (top.song ? playTrack(toTrack(top.song), [toTrack(top.song)]) : openCard(top))} onLongPress={top.song ? () => songMenu(toTrack(top.song!)) : undefined} accessibilityLabel={top.title} style={[styles.topCard, { padding: 10, borderRadius: 22, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+          <FrostFill radius={22} />
+          {top.thumb ? <Image source={{ uri: top.thumb }} style={{ width: 64, height: 64, borderRadius: round ? 32 : 14, borderCurve: 'continuous' }} /> : <View style={{ width: 64, height: 64, borderRadius: round ? 32 : 14, backgroundColor: theme.colors.skeleton }} />}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 11.5 }}>{tr('search.topResult')}{kindLabel[top.kind as SuggestItem['kind']] ? ` · ${kindLabel[top.kind as SuggestItem['kind']]}` : ''}</Text>
+            <Text numberOfLines={1} style={{ color: top.song?.id === track.id ? accentText : text, fontSize: 17, fontWeight: '700', marginTop: 2 }}>{top.title}</Text>
+            {!!top.subtitle && <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 12.5, marginTop: 2 }}>{top.subtitle}</Text>}
+          </View>
+          <Tap kind="button" radius={21} haptic="light" onPress={() => play(false)} accessibilityLabel={tr('col.play')} style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: accent }}>
+            <Ionicons name="play" size={17} color={theme.colors.onAccent} style={{ marginLeft: 2 }} />
+          </Tap>
+        </Tap>
+      );
+    return (
+      <Tap
+        kind="card"
+        radius={28}
+        onPress={() => (top.song ? playTrack(toTrack(top.song), [toTrack(top.song)]) : openCard(top))}
+        onLongPress={top.song ? () => songMenu(toTrack(top.song!)) : undefined}
+        accessibilityLabel={top.title}
+        style={styles.topCard} // 11/12 (Tyson): frosted, no shadow
+      >
+        <FrostFill radius={28} />
+        {/* 11/12 (Tyson: the cover lay over the title): cover on the left, text beside it, buttons under both */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          {top.thumb ? (
+            <Image source={{ uri: top.thumb }} style={[styles.topArt, { borderRadius: round ? 46 : 18 }]} />
+          ) : (
+            <View style={[styles.topArt, { borderRadius: round ? 46 : 18, backgroundColor: theme.colors.skeleton }]} />
+          )}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 12 }}>{tr('search.topResult')}{kindLabel[top.kind as SuggestItem['kind']] ? ` · ${kindLabel[top.kind as SuggestItem['kind']]}` : ''}</Text>
+            <Text numberOfLines={2} style={{ color: top.song?.id === track.id ? accentText : text, fontSize: 19, lineHeight: 24, fontWeight: '700', marginTop: 3 }}>{top.title}</Text>
+            {!!top.subtitle && <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 13, marginTop: 3 }}>{top.subtitle}</Text>}
+          </View>
+        </View>
+        <View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+            <Tap kind="button" radius={19} haptic="light" onPress={() => play(false)} accessibilityLabel={tr('col.play')} style={[styles.topBtn, { backgroundColor: accent }]}>
+              <Ionicons name="play" size={16} color={theme.colors.onAccent} />
+              <Text style={{ color: theme.colors.onAccent, fontSize: 13.5, fontWeight: '700' }}>{tr('col.play')}</Text>
+            </Tap>
+            {list.length > 1 && (
+              <Tap kind="button" radius={19} haptic="light" onPress={() => play(true)} accessibilityLabel={tr('artist.shuffle')} style={styles.topBtn}>
+                <FrostFill radius={19} />
+                <Ionicons name="shuffle" size={16} color={text} />
+                <Text style={{ color: text, fontSize: 13.5, fontWeight: '700' }}>{tr('search.shuffle')}</Text>
+              </Tap>
+            )}
+          </View>
+        </View>
+      </Tap>
+    );
+  };
 
   const searchBox = (
     <>
         {/* Ô tìm kiếm: kính mờ, viền màu nhấn của theme, chữ theo màu theme (hợp với mọi nền: trời sao, hoa rơi, ảnh...) */}
-        <View style={[styles.searchBox, glassShadow(0.6, theme.colors.glassTint !== 'dark')]}>
+        <View style={styles.searchBox}>
           {/* tấm kính + viền màu nhấn của theme */}
-          <GlassFill radius={16} solid={0.3} slab />
+          <FrostFill radius={16} sunk />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 16, borderCurve: 'continuous', borderWidth: 1.4, borderColor: focused ? accent : accent.slice(0, 7) + '88' }]} />
           <Ionicons name="search" size={20} color={text} />
           <TextInput
@@ -446,6 +510,7 @@ export function SearchScreen() {
           </>
     </>
   );
+  void browse; // the genre tiles are kept in the file, unused, since the discover view replaced them (08/12)
   const suggestions = (
           // ---------- Đang gõ: gợi ý ----------
           <View style={{ marginTop: 12 }}>
@@ -472,7 +537,7 @@ export function SearchScreen() {
                 style={styles.row}
               >
                 {it.thumb ? (
-                  <Image source={{ uri: it.thumb }} style={[styles.cover, { borderRadius: it.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]} />
+                  skinMode.id === 'material' && it.kind === 'artist' ? <CookieAvatar size={COVER} uri={it.thumb} color={theme.colors.surface} /> : <Image source={{ uri: it.thumb }} style={[styles.cover, { borderRadius: it.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]} />
                 ) : (
                   <View style={[styles.cover, { borderRadius: it.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]}>
                     <Ionicons name={it.kind === 'artist' ? 'person' : 'musical-notes'} size={22} color={textSecondary} />
@@ -503,7 +568,7 @@ export function SearchScreen() {
                 return (
                   <Tap
                     kind="button"
-                    radius={18}
+                    radius={20}
                     haptic="select"
                     shadow="self"
                     key={k}
@@ -512,15 +577,17 @@ export function SearchScreen() {
                       setUserMode(false);
                       runSearch(query, k, true);
                     }}
-                    style={[styles.chip, { backgroundColor: on ? accent : theme.colors.surface }, popEdge(true)]}
+                    style={[styles.chip, { backgroundColor: on ? accent : theme.colors.surface }, popEdge(true), matChip(on)]}
                   >
-                    <Text style={{ color: on ? theme.colors.onAccent : text, fontWeight: '700', fontSize: 13 }}>{tr(`search.filter.${k}`)}</Text>
+                    {isMat() && on && <Ionicons name="checkmark" size={14} color={text} />}
+                    <Text style={{ color: on ? (isMat() ? text : theme.colors.onAccent) : text, fontWeight: '700', fontSize: 13 }}>{tr(`search.filter.${k}`)}</Text>
                   </Tap>
                 );
               })}
               {/* Người dùng: chỉ khi bấm vào mục này mới tìm các tài khoản khớp với từ khoá */}
-              <Tap kind="button" radius={18} haptic="select" onPress={() => !userMode && runUsers(query)} style={[styles.chip, { backgroundColor: userMode ? accent : theme.colors.surface }]}>
-                <Text style={{ color: userMode ? theme.colors.onAccent : text, fontWeight: '700', fontSize: 13 }}>{tr('search.filter.users')}</Text>
+              <Tap kind="button" radius={20} haptic="select" onPress={() => !userMode && runUsers(query)} style={[styles.chip, { backgroundColor: userMode ? accent : theme.colors.surface }, matChip(userMode)]}>
+                {isMat() && userMode && <Ionicons name="checkmark" size={14} color={text} />}
+                <Text style={{ color: userMode ? (isMat() ? text : theme.colors.onAccent) : text, fontWeight: '700', fontSize: 13 }}>{tr('search.filter.users')}</Text>
               </Tap>
             </ScrollView>
   );
@@ -538,7 +605,7 @@ export function SearchScreen() {
         <Text style={{ color: textSecondary, marginTop: 10 }}>{tr('community.noUsers')}</Text>
       ) : (
         users.map((u) => (
-          <Tap kind="row" radius={12} key={u.id} onPress={() => push({ type: 'user', id: u.id })} style={styles.row}>
+          <Tap kind="row" radius={12} key={u.id} onPress={() => push({ type: 'user', id: u.id })} style={[styles.row, matRow()]}>
             <View style={[styles.cover, { borderRadius: 28, backgroundColor: u.color, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }]}>
               {u.avatar ? <Image source={{ uri: u.avatar }} style={StyleSheet.absoluteFill} /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 20 }}>{u.name.slice(0, 1).toUpperCase()}</Text>}
             </View>
@@ -557,30 +624,9 @@ export function SearchScreen() {
     </View>
   );
 
-  // Lịch sử tìm kiếm (bấm vào ô tìm kiếm còn trống)
-  const historyList = (
-    <View style={{ marginTop: 22 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-        <Text style={{ flex: 1, color: text, fontSize: 18, fontWeight: '700' }}>{tr('search.recent')}</Text>
-        <Tap kind="button" radius={12} onPress={() => kvSet(HISTORY, [])} hitSlop={8}>
-          <Text style={{ color: accentText, fontWeight: '700', fontSize: 14 }}>{tr('search.clearHistory')}</Text>
-        </Tap>
-      </View>
-      {history.map((h, i) => (
-        // từng dòng lịch sử trượt xuống từ ô tìm kiếm, nối đuôi nhau (dòng sau trễ hơn dòng trước một chút)
-        <RAnimated.View key={h} entering={searchAnim.current ? FadeInDown.duration(240).delay(70 + Math.min(i, 8) * 28).easing(EASE_OUT) : undefined}>
-        <Tap kind="row" radius={12} onPress={() => runSearch(h)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 }}>
-          <Ionicons name="time-outline" size={20} color={textSecondary} />
-          <Text numberOfLines={1} style={{ flex: 1, color: text, fontSize: 16 }}>{h}</Text>
-          <Tap kind="button" radius={12} onPress={() => removeHistory(h)} hitSlop={10}>
-            <Ionicons name="close" size={18} color={textSecondary} />
-          </Tap>
-        </Tap>
-        </RAnimated.View>
-      ))}
-    </View>
-  );
-  const showHistory = focused && !searching && history.length > 0;
+  // Field focused and still empty (11/12): recent searches in a recessed tray, trending and the user's artists beside it
+  const historyList = <SearchFocus history={history} onPick={(q) => runSearch(q)} onRemove={removeHistory} onClear={() => kvSet(HISTORY, [])} />;
+  const showHistory = focused && !searching;
   // Chạm ô tìm kiếm (hoặc nút Tìm kiếm trên dock): mục "Duyệt tất cả" trượt xuống biến mất, lịch sử trượt xuống từ ô tìm kiếm.
   // Chạm chỗ trống: lịch sử trượt ngược lên chui vào ô tìm kiếm, "Duyệt tất cả" trượt lên lại.
   // Chỉ bật hiệu ứng sau lần chạm ô tìm kiếm đầu tiên (không chạy lúc trang vừa dựng)
@@ -594,10 +640,11 @@ export function SearchScreen() {
           {/* ---------- Đã bấm Search: kết quả đầy đủ, lọc theo loại ---------- */}
           <View style={{ marginTop: 14, gap: 4 }}>
             {error && <Text style={{ color: textSecondary }}>{tr('search.error', { msg: error })}</Text>}
-            {!resultsReady && !error &&
-              // Khung chờ: giữ chỗ đúng hình dạng kết quả để màn hình không bị trống
-              Array.from({ length: 6 }).map((_, i) => (
-                <View key={`sk-${i}`} style={styles.row}>
+            {!resultsReady && !error && (
+              // Khung chờ: giữ chỗ đúng hình dạng kết quả để màn hình không bị trống; nhịp sáng tối nhẹ (08/12)
+              <Pulse>
+              {Array.from({ length: 6 }).map((_, i) => (
+                <View key={`sk-${i}`} style={[styles.row, matRow()]}>
                   <View style={[styles.cover, { borderRadius: kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.skeleton }]} />
                   <View style={{ flex: 1, gap: 8 }}>
                     <View style={{ height: 12, width: '70%', borderRadius: 6, backgroundColor: theme.colors.skeleton }} />
@@ -605,13 +652,15 @@ export function SearchScreen() {
                   </View>
                 </View>
               ))}
+              </Pulse>
+            )}
             {resultsReady && results && kind === 'youtube' && (() => {
               // Thẻ YouTube: video thường (mix, remix tổng hợp...). Phát chỉ lấy tiếng + ảnh, không lấy hình
               const vids = results.videos.map(toTrack);
               if (!vids.length) return <Text style={{ color: textSecondary }}>{tr('search.nothing', { q: query.trim() })}</Text>;
               return vids.map((t, i) => (
                 <Stagger key={`ytv-${t.id}`} i={i}>
-                  <Tap kind="row" radius={12} onPress={() => playTrack(t, vids)} onLongPress={() => songMenu(t)} style={styles.row}>
+                  <Tap kind="row" radius={12} onPress={() => playTrack(t, [t])} onLongPress={() => songMenu(t)} style={[styles.row, matRow()]}>
                     <Image source={{ uri: t.thumb }} style={[styles.ytThumb, { backgroundColor: theme.colors.surface }]} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={2} style={{ color: t.id === track.id ? accentText : text, fontSize: 15, fontWeight: '600' }}>{t.title}</Text>
@@ -631,7 +680,7 @@ export function SearchScreen() {
               const all = kind === 'all';
               // Tất cả: vài nghệ sĩ, vài bài, vài album. Lọc theo loại: chỉ loại đó, hiện hết
               const withSongs = kind === 'all' || kind === 'song';
-              const artists = kind === 'all' || kind === 'artist' ? results.artists.slice(0, all ? 3 : 40) : [];
+              const artists = landscape && all ? [] : kind === 'all' || kind === 'artist' ? results.artists.slice(0, all ? 3 : 40) : [];
               // Bài trong gợi ý lúc gõ mà kết quả không có (YouTube xếp loại khác nhau ở hai chỗ) thì vẫn đưa vào, để không bị "mất bài"
               const seen = new Set([...results.songs, ...results.videos].map((x) => x.id));
               if (results.top?.song) seen.add(results.top.song.id);
@@ -648,8 +697,8 @@ export function SearchScreen() {
               // Tiêu đề nhóm: ở Tất cả thì nhóm nào cũng có; ở Bài hát chỉ cần tiêu đề "Video" để tách khỏi bài hát
               const head = (label: string, force = false) => (all || force) && <Text style={[styles.sectionHead, { color: text }]}>{label}</Text>;
               const songRow = (t: Track, label: string) => (
-                <Tap kind="row" radius={12} key={`yt-${t.id}`} onPress={() => playTrack(t, playable)} onLongPress={() => songMenu(t)} style={styles.row}>
-                  <Image source={{ uri: t.thumb }} style={[styles.cover, { backgroundColor: theme.colors.surface, borderRadius: 4 }]} />
+                <Tap kind="row" radius={12} key={`yt-${t.id}`} onPress={() => playTrack(t, [t])} onLongPress={() => songMenu(t)} style={[styles.row, matRow()]}>
+                  <Image source={{ uri: t.thumb }} style={[styles.cover, { backgroundColor: theme.colors.surface, borderRadius: 12 }]} />
                   <View style={{ flex: 1 }}>
                     <Text numberOfLines={1} style={{ color: t.id === track.id ? accentText : text, fontSize: 16, fontWeight: '600' }}>
                       {t.title}
@@ -665,9 +714,9 @@ export function SearchScreen() {
                 </Tap>
               );
               const cardRow = (c: Card) => (
-                <Tap kind="row" radius={12} key={`${c.kind}-${c.id}`} onPress={() => openCard(c)} style={styles.row}>
+                <Tap kind="row" radius={12} key={`${c.kind}-${c.id}`} onPress={() => openCard(c)} style={[styles.row, matRow()]}>
                   {c.thumb ? (
-                    <Image source={{ uri: c.thumb }} style={[styles.cover, { borderRadius: c.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]} />
+                    skinMode.id === 'material' && c.kind === 'artist' ? <CookieAvatar size={COVER} uri={c.thumb} color={theme.colors.surface} /> : <Image source={{ uri: c.thumb }} style={[styles.cover, { borderRadius: c.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]} />
                   ) : (
                     <View style={[styles.cover, { borderRadius: c.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]}>
                       <Ionicons name={c.kind === 'artist' ? 'person' : 'disc'} size={22} color={textSecondary} />
@@ -686,6 +735,9 @@ export function SearchScreen() {
               return (
                 <>
                   {!landscape && top && renderTop(top, playable)}
+                  {/* the rest sits straight on the page, like the YouTube tab (08/12: the curved glass panel drew hard
+                      edges over the background) */}
+                  <View>
                   {artists.length > 0 && head(tr('search.filter.artist'))}
                   {artists.map(cardRow)}
                   {songs.length > 0 && head(tr('search.filter.song'))}
@@ -694,13 +746,13 @@ export function SearchScreen() {
                       {songRow(t, tr('kind.song'))}
                     </Stagger>
                   ))}
-                  {videos.length > 0 && head(tr('kind.video'), true)}
-                  {videos.map((t) => songRow(t, tr('kind.video')))}
+                  {videos.length > 0 && head(tr('search.fromYoutube'), true)}
+                  {videos.map((t) => songRow(t, 'YouTube'))}
                   {albums.length > 0 && head(tr('search.filter.album'))}
                   {albums.map(cardRow)}
                   {libs.length > 0 && head(tr('search.inLibrary'))}
                   {libs.map((r) => (
-                    <Tap kind="row" radius={12} key={`lib-${r.key}`} onPress={() => openLib(r)} style={styles.row}>
+                    <Tap kind="row" radius={12} key={`lib-${r.key}`} onPress={() => openLib(r)} style={[styles.row, matRow()]}>
                       {r.thumb ? (
                         <Image source={{ uri: r.thumb }} style={[styles.cover, { borderRadius: r.kind === 'artist' ? 28 : 4, backgroundColor: theme.colors.surface }]} />
                       ) : (
@@ -716,6 +768,7 @@ export function SearchScreen() {
                       </View>
                     </Tap>
                   ))}
+                  </View>
                 </>
               );
             })()}
@@ -729,22 +782,47 @@ export function SearchScreen() {
   // phải = phần còn lại (thể loại, gợi ý khi đang gõ, danh sách kết quả). Mỗi bên cuộn riêng
   if (landscape) {
     const topCard = !userMode && showResults && resultsReady && results && kind === 'all' && results.top
-      ? renderTop(results.top, [...results.songs, ...results.videos].map(toTrack))
+      ? renderTop(results.top, [...results.songs, ...results.videos].map(toTrack), true)
       : null;
+    // 12/12: the matching artists sit under the top result (round pictures), not in the list on the right
+    const sideArtists = !userMode && showResults && resultsReady && results && kind === 'all' ? results.artists.slice(0, 4) : [];
+    const discover = !showHistory && !searching;
+    // 11/12: when the top result is all there is, it goes to the wide column instead of leaving that column empty
+    const lone = !!topCard && !!results && !(results.songs.length || results.videos.length || results.albums.length || results.artists.length);
     return (
       <SplitPane
         ratio={0.36}
         topExtra={16}
         left={
           <>
-        <Text style={[{ color: text, fontSize: 26, fontWeight: '700', marginTop: 0 }, df]}>{tr('search.title')}</Text>
+            {/* with results on screen the title goes, to give its height to the results */}
+            {!showResults && <Text style={[{ color: text, fontSize: 26, fontWeight: '700', marginTop: 0 }, df]}>{tr('search.title')}</Text>}
             {searchBox}
-            {showResults && <View style={{ marginTop: 14 }}>{chipRow}</View>}
-            {topCard && <View style={{ marginTop: 6 }}>{topCard}</View>}
+            {showResults && (
+              // the chips fade out at the right edge instead of being cut mid-word
+              <MaskedView style={{ marginTop: 14 }} maskElement={<LinearGradient colors={['#000000', '#000000', 'transparent']} locations={[0, 0.84, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />}>
+                {chipRow}
+              </MaskedView>
+            )}
+            {topCard && !lone && <View style={{ marginTop: 4 }}>{topCard}</View>}
+            {sideArtists.length > 0 && (
+              <View>
+                <Text style={{ color: text, fontSize: 14.5, fontWeight: '700', marginBottom: 8 }}>{tr('search.filter.artist')}</Text>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  {sideArtists.map((a) => (
+                    <Tap key={a.id} kind="button" radius={14} onPress={() => openCard(a)} accessibilityLabel={a.title} style={{ flex: 1, maxWidth: 72, alignItems: 'center' }}>
+                      {a.thumb ? <Image source={{ uri: a.thumb }} style={{ width: 52, height: 52, borderRadius: 26 }} /> : <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: theme.colors.skeleton }} />}
+                      <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 11.5, marginTop: 5 }}>{a.title}</Text>
+                    </Tap>
+                  ))}
+                </View>
+              </View>
+            )}
+            {discover && <DiscoverSide d={disc} />}
           </>
         }
         right={
-          showHistory ? <View style={{ marginTop: -22 }}>{historyList}</View> : !searching ? <View style={{ marginTop: -28 }} onLayout={(e) => setRightW(e.nativeEvent.layout.width)}>{browse}</View> : !showResults ? <View style={{ marginTop: -12 }}>{suggestions}</View> : <View style={{ gap: 4 }}>{resultsBody}</View>
+          showHistory ? <View>{historyList}</View> : !searching ? <View onLayout={(e) => setRightW(e.nativeEvent.layout.width)}>{rightW > 0 && <DiscoverGrid d={disc} availW={rightW} />}</View> : !showResults ? <View style={{ marginTop: -12 }}>{suggestions}</View> : lone ? <View>{topCard}</View> : <View style={{ gap: 4 }}>{resultsBody}</View>
         }
       />
     );
@@ -761,7 +839,10 @@ export function SearchScreen() {
     >
       {/* vừa xoay về dọc: trượt từ dưới lên vào chỗ (rotateEnter.ts) */}
       <RAnimated.View entering={rotEnter(0, 'up')} style={{ width: '100%', paddingHorizontal: H_PAD }}>
-        <Text style={[{ color: text, fontSize: 26, fontWeight: '700', marginTop: pad.top + 16 }, df]}>{tr('search.title')}</Text>
+        {/* 08/12 header: Alex left, the title centred (it scrolls with the page here, the search box sits right under it) */}
+        <View style={{ marginTop: pad.top + HEADER_GAP, height: HEADER_H, marginHorizontal: -H_PAD }}>
+          <TabHeader top={0} title={tr('search.title')} right={<View />} />
+        </View>
 
         {searchBox}
 
@@ -781,18 +862,46 @@ export function SearchScreen() {
             entering={searchAnim.current ? FadeInUp.duration(300).delay(110).easing(EASE_OUT) : undefined}
             exiting={FadeOutDown.duration(200).easing(EASE_IN_OUT)}
           >
-            {browse}
+            {/* 08/12: the side-rail discover view (For you / Hot / Recent) replaces the genre tiles */}
+            <SearchDiscover />
           </RAnimated.View>
         ) : !showResults ? suggestions : (
-          <View style={{ marginTop: 14, gap: 4 }}>
-            {chipRow}
-            {resultsBody}
+          // 08/12: the filters are the vertical rail on the left; results fill the column beside it
+          <View style={{ flexDirection: 'row', marginTop: 14 }}>
+            <SearchRail
+              items={[
+                { id: 'all', label: tr('search.rail.all') },
+                { id: 'song', label: tr('search.filter.song') },
+                { id: 'album', label: tr('search.filter.album') },
+                { id: 'artist', label: tr('search.filter.artist') },
+                { id: 'youtube', label: tr('search.filter.youtube') },
+                { id: 'users', label: tr('search.rail.users') },
+              ]}
+              value={userMode ? 'users' : kind}
+              onChange={(k) => {
+                if (k === 'users') return runUsers(query);
+                setUserMode(false);
+                runSearch(query, k as SearchKind, true);
+              }}
+            />
+            <View style={{ flex: 1, minWidth: 0, marginLeft: 12 }}>{resultsBody}</View>
           </View>
         )}
         </Pressable>
       </RAnimated.View>
     </RAnimated.ScrollView>
   );
+}
+
+// Skeleton pulse: the placeholder rows fade between 100% and 55% while results load (off with Reduce Motion)
+function Pulse({ children }: { children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const v = useRShared(1);
+  useEffect(() => {
+    if (!reduced) v.set(withRepeat(withTiming(0.55, { duration: 700, easing: REasing.inOut(REasing.quad) }), -1, true));
+  }, [reduced]); // eslint-disable-line react-hooks/exhaustive-deps
+  const st = useAnimatedStyle(() => ({ opacity: v.get() }));
+  return <RAnimated.View style={st}>{children}</RAnimated.View>;
 }
 
 // Biểu tượng cho ô thể loại theo tên (tiếng Anh / Việt); không khớp thì dùng nốt nhạc
@@ -862,6 +971,10 @@ function GenreTile({ title, color, width, height, onPress }: { title: string; co
 }
 
 const TILE_R = 18;
+const COVER = 56; // side of a result's picture (styles.cover)
+// Material: a result row is its own block (the list reads as separate blocks, 3 pt apart)
+const matRow = () => (skinMode.id === 'material' ? { backgroundColor: skinMode.look.up, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8, marginVertical: 1.5 } : null);
+
 const styles = StyleSheet.create({
   ytThumb: { width: 96, height: 54, borderRadius: 6 },
   searchBox: {
@@ -887,10 +1000,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.22)',
     transform: [{ rotate: '25deg' }],
   },
-  queryRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18 },
-  sectionHead: { fontSize: 18, fontWeight: '800', marginTop: 14, marginBottom: 4 },
-  topCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 10, marginBottom: 4 },
+  queryRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
+  sectionHead: { fontSize: 17, fontWeight: '700', marginTop: 14, marginBottom: 4 },
+  topCard: { padding: 14, borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 14 },
+  topArt: { width: 92, height: 92, borderCurve: 'continuous' },
+  topBtn: { height: 38, paddingHorizontal: 14, borderRadius: 19, flexDirection: 'row', alignItems: 'center', gap: 6, overflow: 'hidden' },
   topPlay: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
   cover: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },

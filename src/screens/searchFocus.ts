@@ -1,4 +1,4 @@
-// Nhờ trang Tìm kiếm bật bàn phím (thanh "Search" của dock LYNE). Trang Tìm kiếm có thể chưa dựng xong lúc gọi
+// Nhờ trang Tìm kiếm bật bàn phím (thanh "Search" của dock ZYX). Trang Tìm kiếm có thể chưa dựng xong lúc gọi
 // (lần đầu mở tab) → ghi nhớ yêu cầu, trang dựng xong thì tự lấy
 type Fn = () => void;
 let listener: Fn | null = null;
@@ -28,4 +28,16 @@ export function onSearchFocusRequest(fn: Fn) {
   return () => {
     if (listener === fn) listener = null;
   };
+}
+
+// "Find friends" (Notifications, 08/12): open Search on the People tab with the field focused
+let peopleWanted = false;
+export function requestPeopleSearch() {
+  peopleWanted = true;
+  requestSearchFocus();
+}
+export function takePeopleRequest() {
+  const w = peopleWanted;
+  peopleWanted = false;
+  return w;
 }

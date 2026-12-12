@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GlassScroll } from '../components/glass/scrollContext';
-import { useActionSheet } from '../components/ActionSheet';
+import { useActionSheet, type SheetAction } from '../components/ActionSheet';
 import { useOffline } from '../data/net';
 import { isDownloaded, setOnlyDownloaded, useDownloads, useOnlyDownloaded } from '../data/downloads';
 import { getLikedTracks, getPlaylistTracks } from '../data/db';
-import { Alert, Image, PixelRatio, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, PixelRatio, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/T';
 import { holdPortrait, releasePortrait } from '../data/images';
 import RNMaskedView from '@react-native-masked-view/masked-view';
 const MaskedView = RNMaskedView as unknown as React.ComponentType<any>;
@@ -28,19 +29,38 @@ import { Reorderable } from '../components/Reorderable';
 import { ReorderableScrollView } from '../components/ReorderableScrollView';
 import { ProfileFeed } from '../components/ProfileFeed';
 import { StretchyBg } from '../components/Stretchy';
-import Animated, { FadeInDown, FadeOut, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeOut, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useRotateEnter } from '../components/rotateEnter';
 import { useDockCollapse } from '../components/dockCollapse';
 import { useRenderProbe } from '../components/JankMonitor';
 import { GlassFill, glassShadow, solidShadow, squareRadius } from '../components/Glass';
+import { FrostFill } from '../components/kit/FrostFill';
+import { FeedIcon } from '../components/LyneIcons';
+import { BoldIcon, PLANE_D, RepostIcon } from '../components/feed/LoopPost';
 import { Tap } from '../components/Tap';
 import { useDisplayFont } from '../theme/fonts';
 import { POP_ACCENTS, popEdge, popMode, popRow, popThumb } from '../theme/pop';
 import { PopButton, PopCard, PopInput } from '../components/PopKit';
 import { CreateRoomPopup } from '../components/CreateRoomPopup';
 import { currentAccount } from '../data/auth';
+import { ProfileHeroCard } from '../components/kit/ProfileHeroCard';
+import { openMyQr, scanQr } from '../components/QrSheet';
+import { CenterMenu } from '../components/CenterMenu';
+import { getMyFollowingCount, useShowListening } from '../data/presence';
+import { getMyFollowers } from '../data/community';
+import { userLink } from '../data/shareLink';
+import { getHoursThisMonth, useDbVersion } from '../data/db';
+import { usePlayerPick } from '../player/PlayerProvider';
+import { Share } from 'react-native';
+import { SegmentSwitch } from '../components/kit/LibrarySwitch';
+import { CLUSTER_H } from '../components/TopCluster';
+import { HEADER_GAP, HEADER_H, HeaderCircle, TabHeader } from '../components/TabHeader';
+import { useFrame as useAvatarFrame } from '../data/frames';
+import type { ProfileTab } from '../components/ProfileFeed';
 
 const H_PAD = 16;
+const NEW_ID = '__new_playlist';
+const NEW_ITEM = { id: NEW_ID, key: NEW_ID, kind: 'playlist', title: '' } as unknown as LibraryEntry & { id: string };
 const COVER_H = 520; // chiều cao vùng ảnh bìa: phủ phần đầu trang rồi mờ dần xuống tận danh sách
 
 // Màu "#RRGGBB" thêm độ trong suốt (0..1)
@@ -63,6 +83,9 @@ const LAYOUT_ICON: Record<LibraryLayout, keyof typeof Ionicons.glyphMap> = {
 type Filter = 'all' | 'profile' | 'playlist' | 'album' | 'artist';
 type Item = LibraryEntry & { id: string }; // Reorderable cần trường id: dùng key của mục
 type Sort = 'recents' | 'alpha';
+type ViewMode = 'custom' | 'az' | 'album' | 'artist';
+const VIEW_ORDER: ViewMode[] = ['custom', 'az', 'album', 'artist'];
+const VIEW_ICON: Record<Exclude<ViewMode, 'az'>, keyof typeof Ionicons.glyphMap> = { custom: 'reorder-four-outline', album: 'disc-outline', artist: 'mic-outline' };
 
 // Ảnh của một mục trong thư viện: ảnh thật nếu có; Liked Songs là ô tím có trái tim; nghệ sĩ thì ảnh tròn
 // Pop folder tab colour: picked from the Pop accents by the item's id, so a playlist keeps its colour
@@ -94,6 +117,9 @@ function CoverBox({ item, size, radius }: { item: LibraryEntry; size: number; ra
   );
 }
 
+// Sideways: width of the fixed profile column on the left (10/12)
+const LAND_LEFT = (w: number) => Math.round(Math.min(290, Math.max(240, w * 0.33)));
+
 export function LibraryScreen() {
   const SMALL_R = squareRadius(34); // computed while rendering so Theme Studio → Button shape applies
   const PLUS_R = squareRadius(30);
@@ -105,6 +131,7 @@ export function LibraryScreen() {
   // Cuối dải ảnh bìa: nền màu thì hoà vào màu nền, nền ảnh/video thì mờ hẳn để lộ nền chung
   const [cropImg, setCropImg] = useState<PickedImage | null>(null); // ảnh bìa đang chờ cắt
   const [editOpen, setEditOpen] = useState(false); // popup sửa tên / hashtag
+  const [meOpen, setMeOpen] = useState(false); // the avatar's centre menu
   const cropping = useRef(false);
   // Đóng màn cắt ảnh bìa: mở lại tự xoay
   useEffect(() => {
@@ -133,6 +160,7 @@ export function LibraryScreen() {
   };
   const pad = useContentInsets();
   const { width, height } = useFrame();
+  const avatarFrame = useAvatarFrame(); // avatar frame worn (data/frames.ts)
   const scrollY = useSharedValue(0); // để ảnh bìa giãn ra khi kéo quá đầu trang
   useDockCollapse(scrollY); // dock Apple Music: cuộn xuống thì thu dock
 
@@ -141,12 +169,37 @@ export function LibraryScreen() {
   const library = useLibrary();
   const { push } = useNav();
   const actions = useActionSheet();
+  // Profile card numbers (redesign 07/12): followers / following from the server, hours this month from this phone
+  const [myFollowers, setMyFollowers] = useState<number | null>(null);
+  const [myFollowing, setMyFollowing] = useState<number | null>(null);
+  const libDbv = useDbVersion();
+  const hoursMonth = useMemo(() => getHoursThisMonth(), [libDbv]);
+  useEffect(() => {
+    getMyFollowers(1).then((r) => setMyFollowers(r?.total ?? null)).catch(() => {});
+    getMyFollowingCount().then(setMyFollowing).catch(() => {});
+  }, []);
+  const { track: nowTrack, isPlaying: nowPlaying } = usePlayerPick('track', 'isPlaying');
+  const showListening = useShowListening();
+  const myListening = showListening && nowPlaying && nowTrack.id !== 'none' ? nowTrack : null;
+  // ··· next to the Library title: what used to be the small buttons around the old header
+  const openLibMore = () =>
+    actions.openActions({ title: t('tab.library') }, [
+      { label: t('import.title'), icon: 'add-circle-outline', run: () => push({ type: 'import' }) },
+      { label: t('profile.myQr'), icon: 'qr-code-outline', run: () => void setTimeout(openMyQr, 250) },
+      { label: t('profile.share'), icon: 'share-outline', run: () => void setTimeout(shareMine, 250) },
+    ]);
+  const shareMine = () => {
+    const acc = currentAccount();
+    if (!acc) return actions.toast(t('community.needAccount'));
+    Share.share({ message: t('profile.shareText', { name: profile.name, link: userLink(acc.id!) }) }).catch(() => {});
+  };
   const [roomOpen, setRoomOpen] = useState(false);
   const [publicNote, setPublicNote] = useState(() => publicSwitchNotice());
   const [query, setQuery] = useState('');
 
   const layout = theme.library.layout;
-  const innerW = (landscape ? width * 0.6 : width) - H_PAD * 2; // ngang: danh sách nằm ở cột phải 
+  // sideways: the grid lives in the right column, beside the fixed profile column (10/12)
+  const innerW = (landscape ? width - LAND_LEFT(width) : width) - H_PAD * 2;
   const { text, textSecondary, accent, accentText, surface } = theme.colors;
 
   // Màu chữ trên ảnh bìa: tự đổi theo độ sáng của ảnh (ảnh tối → chữ trắng, ảnh sáng → chữ đậm).
@@ -245,14 +298,90 @@ export function LibraryScreen() {
 
   // Kéo đổi thứ tự khi đang lọc (vd chỉ Playlists): đặt lại thứ tự các mục đang hiện vào đúng các chỗ của chúng
   // trong thứ tự chung, các mục bị ẩn (album, nghệ sĩ) giữ nguyên chỗ cũ
-  const reorderSubset = (ids: string[]) => {
+  const reorderSubset = (raw: string[]) => {
+    const ids = raw.filter((x) => x !== NEW_ID); // the New playlist tile is not part of the order
     const full = ordered.map((x) => x.id);
     const shown = new Set(ids);
     let k = 0;
     setLibraryOrder(full.map((id) => (shown.has(id) ? ids[k++] : id)));
   };
   const toggleFilter = (f: Exclude<Filter, 'all'>) => setFilter((cur) => (cur === f ? 'all' : f));
+  // Profile / Playlists switch (07/12): Playlists comes back to the filter that was on before (All, Albums...)
+  const lastListFilter = useRef<Exclude<Filter, 'profile'>>('playlist');
+  if (filter !== 'profile') lastListFilter.current = filter;
+  const showSection = (i: number) => setFilter(i === 0 ? 'profile' : lastListFilter.current);
+  // Three lines in the floating capsule. Playlists: what the list shows. Profile: Posts / Reposts / Share (the tab row
+  // under the switch is gone, 07/12)
+  const [profileTab, setProfileTab] = useState<ProfileTab>('home');
+  const openFilterMenu = () =>
+    filter === 'profile'
+      ? actions.openActions({ title: t('lib.filter') }, (
+          [
+            ['home', t('social.tabHome'), 'chatbubbles-outline'],
+            ['reposts', t('social.tabReposts'), 'repeat'],
+            ['share', t('social.tabShare'), 'share-social-outline'],
+          ] as const
+        ).map(([k, label, icon]) => ({ label, icon, on: profileTab === k, run: () => setProfileTab(k) })))
+      : actions.openActions({ title: t('lib.filter') }, (
+          [
+            ['all', t('lib.all'), 'apps-outline'],
+            ['playlist', t('lib.playlists'), 'list-outline'],
+            ['album', t('lib.albums'), 'disc-outline'],
+            ['artist', t('lib.artists'), 'mic-outline'],
+          ] as const
+        ).map(([f, label, icon]) => ({ label, icon, on: filter === f, run: () => setFilter(f) } as SheetAction)).concat([
+          {
+            label: t('lib.sort'),
+            icon: 'swap-vertical',
+            run: () => {},
+            chips: [
+              { label: t('lib.customOrder'), on: sort === 'recents', run: () => setSort('recents') },
+              { label: t('lib.az'), on: sort === 'alpha', run: () => setSort('alpha') },
+            ],
+          },
+        ]));
+  // 11/12 (Tyson): Profile's Posts / Reposts / Share moved from the header's filter button to a frosted icon bar under
+  // the Profile / Playlists switch: the Feed icon, then the Feed's own repost and share icons
+  const PROFILE_TABS: ProfileTab[] = ['home', 'reposts', 'share'];
+  const profileBar = (
+    <View style={{ marginBottom: 12 }}>
+      <SegmentSwitch
+        options={[t('social.tabHome'), t('social.tabReposts'), t('social.tabShare')]}
+        icons={[(c) => <FeedIcon size={22} color={c} />, (c) => <RepostIcon size={22} color={c} />, (c) => <BoldIcon d={PLANE_D} size={21} color={c} />]}
+        index={PROFILE_TABS.indexOf(profileTab)}
+        onChange={(i) => setProfileTab(PROFILE_TABS[i])}
+      />
+    </View>
+  );
+  const filtered = filter === 'profile' ? profileTab !== 'home' : (filter !== 'all' && filter !== 'playlist') || sort !== 'recents';
+  // 11/12 (Tyson): the list's view is one round button between "downloaded only" and the layout button. Each tap moves
+  // on: your own order (top to bottom) → A–Z → albums → artists → back. The button keeps its size, only its icon changes
+  const viewMode: ViewMode = filter === 'album' ? 'album' : filter === 'artist' ? 'artist' : sort === 'alpha' ? 'az' : 'custom';
+  const cycleView = () => {
+    const next = VIEW_ORDER[(VIEW_ORDER.indexOf(viewMode) + 1) % VIEW_ORDER.length];
+    setHoldH(listH.current);
+    setFilter(next === 'album' ? 'album' : next === 'artist' ? 'artist' : 'playlist');
+    setSort(next === 'az' ? 'alpha' : 'recents');
+  };
+  const viewLabel = { custom: t('lib.customOrder'), az: t('lib.az'), album: t('lib.albums'), artist: t('lib.artists') }[viewMode];
+  const viewIcon = (color: string) =>
+    viewMode === 'az' ? (
+      <Text style={{ color, fontSize: 13, fontWeight: '800', letterSpacing: -0.3 }}>A–Z</Text>
+    ) : (
+      <Ionicons name={VIEW_ICON[viewMode]} size={22} color={color} />
+    );
+  const openAddMenu = () =>
+    actions.openActions({ title: t('lib.addTitle'), icon: 'add' }, [
+      { label: t('lib.create'), icon: 'add-circle-outline', run: newPlaylist },
+      { label: t('import.title'), icon: 'download-outline', run: () => push({ type: 'import' }) },
+    ]);
+  const addRow = (
+    <View style={{ paddingHorizontal: H_PAD, marginTop: 14 }}>
+      <PopButton height={52} style={{ width: '100%' }} accessibilityLabel={t('lib.addTitle')} onPress={openAddMenu} icon={<Ionicons name="add" size={24} color={text} />} label={t('lib.create')} />
+    </View>
+  );
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const filterBtn = (label: string, on: boolean, onPress: () => void) => (
     <View key={label} style={{ flex: 1, minWidth: 0 }}>
       <PopButton height={44} fill={on ? (pop ? POP_ACCENTS.yellow : accent) : undefined} accessibilityLabel={label} onPress={onPress} style={{ width: '100%', paddingHorizontal: 4 }}>
@@ -264,6 +393,12 @@ export function LibraryScreen() {
   );
 
   // ----- Các kiểu hiển thị -----
+  const reducedMotion = useReducedMotion();
+  // the New playlist tile ends the cover grids (direction A); list layouts keep the button under the list
+  // every Default layout ends with the New playlist cell (07/12: the full-width button under the list didn't fit A)
+  const withNewTile = !pop && !query.trim() && !onlyDl;
+  const shortSubOf = (i: Item) =>
+    i.kind === 'liked' || i.kind === 'local' ? t('col.songs', { n: Number(i.subtitle) || 0 }) : i.kind === 'artist' ? t('kind.artist') : subtitleOf(i);
   const renderItems = () => {
     if (items.length === 0) {
       return <Text style={{ color: textSecondary, marginTop: 24 }}>{t(library.length <= 1 && filter === 'all' && !query.trim() ? 'lib.empty' : 'lib.noResults')}</Text>;
@@ -279,10 +414,23 @@ export function LibraryScreen() {
     let grid: { columns: number; cellWidth: number; gapX: number; gapY: number };
     let renderItem: (it: Item) => React.ReactNode;
 
+    const dashed = { borderWidth: 1.5, borderStyle: 'dashed' as const, borderColor: theme.colors.textSecondary + '66', alignItems: 'center' as const, justifyContent: 'center' as const };
     if (layout === 'list') {
       grid = { columns: 1, cellWidth: innerW, gapX: 0, gapY: 4 };
       renderItem = (it) =>
-        tap(
+        it.id === NEW_ID ? (
+          <Tap kind="row" radius={12} onPress={openAddMenu} accessibilityLabel={t('lib.addTitle')}>
+            <View style={styles.listRow}>
+              <View style={[{ width: 56, height: 56, borderRadius: 12 }, dashed]}>
+                <Ionicons name="add" size={24} color={text} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ color: text, fontSize: 16, fontWeight: '600' }}>{t('lib.newPlaylist')}</Text>
+                <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 13, marginTop: 2 }}>{t('lib.newPlaylistSub')}</Text>
+              </View>
+            </View>
+          </Tap>
+        ) : tap(
           it,
           <View style={[styles.listRow, popRow()]}>
             <CoverBox item={it} size={pop ? 50 : 56} radius={pop ? 9 : 4} />
@@ -297,11 +445,24 @@ export function LibraryScreen() {
       const cols = Math.max(2, Math.floor(innerW / 220));
       const w = (innerW - 8 * (cols - 1)) / cols;
       grid = { columns: cols, cellWidth: w, gapX: 8, gapY: 8 };
+      // Glass cells on the Default style too (07/12: the flat cells looked unfinished over a photo background).
+      // 11/12: flat frost (no live blur). Every cell is mounted and moves with the scroll, so each one was a live blur
+      // redrawn every frame (suspected cause: Library was the last page dropping to 60 fps on a 16 Pro Max)
       renderItem = (it) =>
-        tap(
+        it.id === NEW_ID ? (
+          <Tap kind="card" radius={14} onPress={openAddMenu} accessibilityLabel={t('lib.addTitle')}>
+            <View style={styles.chipRow}>
+              <FrostFill radius={14} flat />
+              <View style={[{ width: 48, height: 48, borderRadius: 9 }, dashed]}>
+                <Ionicons name="add" size={22} color={text} />
+              </View>
+              <Text numberOfLines={2} style={{ color: text, flex: 1, marginHorizontal: 10, fontSize: 13, fontWeight: '700' }}>{t('lib.newPlaylist')}</Text>
+            </View>
+          </Tap>
+        ) : tap(
           it,
-          <View style={[styles.chipRow, glassShadow(0.6, theme.colors.glassTint !== 'dark')]}>
-            <GlassFill radius={14} solid={0.5} slab />
+          <View style={styles.chipRow}>
+            <FrostFill radius={14} flat />
             <CoverBox item={it} size={48} radius={9} />
             <Text numberOfLines={2} style={{ color: text, flex: 1, marginHorizontal: 10, fontSize: 13, fontWeight: '600' }}>
               {titleOf(it)}
@@ -345,19 +506,38 @@ export function LibraryScreen() {
       const gap = 14;
       const w = (innerW - gap * (cols - 1)) / cols;
       grid = { columns: cols, cellWidth: w, gapX: gap, gapY: gap };
-      renderItem = (it) =>
-        tap(
-          it,
-          <View>
-            <CoverBox item={it} size={w} radius={6} />
-            <Text numberOfLines={1} style={{ color: text, fontSize: 14, fontWeight: '600', marginTop: 8, textAlign: it.kind === 'artist' ? 'center' : 'left' }}>
-              {titleOf(it)}
-            </Text>
-            <Text numberOfLines={1} style={{ color: textSecondary, fontSize: 12, marginTop: 2, textAlign: it.kind === 'artist' ? 'center' : 'left' }}>
-              {subtitleOf(it)}
-            </Text>
-          </View>
+      // direction A (07/12): big covers, no frame or shadow, name + count under; the last cell is "New playlist".
+      // Cells come in one after another when the grid is built (Reduce Motion: they just appear)
+      renderItem = (it) => {
+        const k = it.id === NEW_ID ? Math.min(items.length, 7) : items.indexOf(it);
+        const enterAnim = !reducedMotion && k >= 0 && k < 8 ? FadeInDown.delay(k * 40).duration(260) : undefined;
+        if (it.id === NEW_ID) {
+          return (
+            <Animated.View entering={enterAnim}>
+              <Tap kind="card" radius={16} onPress={openAddMenu} accessibilityLabel={t('lib.addTitle')}>
+                <View style={[styles.newTile, { width: w, height: w, borderColor: theme.colors.textSecondary + '66' }]}>
+                  <Ionicons name="add" size={30} color={text} />
+                </View>
+                <Text numberOfLines={1} style={[styles.gridTitle, { color: text }]}>{t('lib.newPlaylist')}</Text>
+                <Text numberOfLines={1} style={[styles.gridSub, { color: textSecondary }]}>{t('lib.newPlaylistSub')}</Text>
+              </Tap>
+            </Animated.View>
+          );
+        }
+        const align = it.kind === 'artist' ? ('center' as const) : ('left' as const);
+        return (
+          <Animated.View entering={enterAnim}>
+            {tap(
+              it,
+              <View>
+                <CoverBox item={it} size={w} radius={16} />
+                <Text numberOfLines={1} style={[styles.gridTitle, { color: text, textAlign: align }]}>{titleOf(it)}</Text>
+                <Text numberOfLines={1} style={[styles.gridSub, { color: textSecondary, textAlign: align }]}>{shortSubOf(it)}</Text>
+              </View>
+            )}
+          </Animated.View>
         );
+      };
     }
 
     return (
@@ -365,7 +545,7 @@ export function LibraryScreen() {
       <Reorderable
         // Đổi kiểu hiển thị hoặc bề rộng thì dựng lại để đo chiều cao ô từ đầu
         key={`${layout}:${Math.round(grid.cellWidth)}`}
-        data={items}
+        data={withNewTile ? [...items, NEW_ITEM] : items}
         enabled={reorderable}
         columns={grid.columns}
         cellWidth={grid.cellWidth}
@@ -382,9 +562,11 @@ export function LibraryScreen() {
     <>
         {/* Bento toolbar (04/12): row 1 = search (3) + add (1), row 2 = sort (2) + downloaded only (1) + layout (1).
             Cells are sized with flex, never fixed widths, so nothing runs past the right edge at any phone width */}
-        <View style={{ paddingHorizontal: H_PAD, marginTop: 16, gap: 12 }}>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 3, minWidth: 0, justifyContent: 'center' }}>
+        <View style={{ paddingHorizontal: H_PAD, marginTop: pop ? 16 : 12, gap: 12 }}>
+          <View style={{ flexDirection: 'row', gap: pop ? 12 : 6, alignItems: 'center' }}>
+            {pop ? (
+              <>
+            <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
               <PopInput
                 value={query}
                 onChangeText={setQuery}
@@ -404,62 +586,55 @@ export function LibraryScreen() {
                 </View>
               )}
             </View>
-            {/* + : new playlist or import one from Spotify (28/11) */}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <PopButton
-                height={48}
-                style={{ width: '100%' }}
-                accessibilityLabel={t('lib.addTitle')}
-                onPress={() =>
-                  actions.openActions({ title: t('lib.addTitle'), icon: 'add' }, [
-                    { label: t('lib.create'), icon: 'add-circle-outline', run: newPlaylist },
-                    { label: t('import.title'), icon: 'download-outline', run: () => push({ type: 'import' }) },
-                  ])
-                }
-                icon={<Ionicons name="add" size={26} color={text} />}
-              />
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            {/* Live (06/12): start a music room — where "Custom order" was, whiter than the icons, with the red live dot.
-                Online and signed in only; it replaces the big "Create music room" button */}
-            {!offlineNow && !!currentAccount() && (
-              <View style={{ flex: 2, minWidth: 0 }}>
-                <PopButton
-                  height={48}
-                  veil="white"
-                  style={{ width: '100%' }}
-                  onPress={() => setRoomOpen(true)}
-                  accessibilityLabel={t('room.createBtn')}
-                  icon={<View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#E5484D', borderWidth: popMode.on ? 1.5 : 0, borderColor: '#111111' }} />}
-                  label="Live"
-                />
-              </View>
+            {/* 07/12: search + "downloaded only" + layout on one row. Live left (it is on the dock), sort moved into the
+                filter menu of the top-right capsule, "+" moved under the list */}
+            <PopButton
+              height={48}
+              square
+              fill={onlyDl ? POP_ACCENTS.lime : undefined}
+              accessibilityLabel={t('lib.onlyDownloaded')}
+              onPress={() => setOnlyDownloaded(!onlyDl)}
+              icon={<Ionicons name={onlyDl ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={23} color={onlyDl && popMode.on ? '#111111' : text} />}
+            />
+            <PopButton height={48} square onPress={cycleView} accessibilityLabel={viewLabel} icon={viewIcon(text)} />
+            <PopButton height={48} square onPress={cycleLayout} accessibilityLabel="layout" icon={<Ionicons name={LAYOUT_ICON[layout]} size={21} color={text} />} />
+              </>
+            ) : (
+              <>
+                {/* glass search field + two round glass buttons (07/12: flat ones disappeared over photo backgrounds) */}
+                {/* 11/12 (Tyson): search field and the three round buttons are a light frost (were glass) */}
+                <View style={styles.flatField}>
+                  <FrostFill radius={21} sunk />
+                  <Ionicons name="search" size={17} color={textSecondary} />
+                  <TextInput
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder={t('lib.searchPlaceholder')}
+                    placeholderTextColor={textSecondary}
+                    returnKeyType="search"
+                    autoCorrect={false}
+                    style={{ flex: 1, color: text, fontSize: 15, paddingVertical: 0 }}
+                  />
+                  {query.length > 0 && (
+                    <Tap kind="button" radius={12} onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="clear">
+                      <Ionicons name="close-circle" size={18} color={textSecondary} />
+                    </Tap>
+                  )}
+                </View>
+                <Tap kind="button" radius={22} onPress={() => setOnlyDownloaded(!onlyDl)} accessibilityLabel={t('lib.onlyDownloaded')} accessibilityState={{ selected: onlyDl }} style={styles.iconBtn}>
+                  <FrostFill radius={22} />
+                  <Ionicons name={onlyDl ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={25} color={onlyDl ? theme.colors.accentText : text} />
+                </Tap>
+                <Tap kind="button" radius={22} haptic="select" onPress={cycleView} accessibilityLabel={viewLabel} style={styles.iconBtn}>
+                  <FrostFill radius={22} />
+                  {viewIcon(text)}
+                </Tap>
+                <Tap kind="button" radius={22} onPress={cycleLayout} accessibilityLabel="layout" style={styles.iconBtn}>
+                  <FrostFill radius={22} />
+                  <Ionicons name={LAYOUT_ICON[layout]} size={22} color={text} />
+                </Tap>
+              </>
             )}
-            {/* sort: custom order ⇄ A–Z, icon only like its neighbours (06/12) */}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <PopButton
-                height={48}
-                style={{ width: '100%' }}
-                accessibilityLabel={t(sort === 'recents' ? 'lib.customOrder' : 'lib.az')}
-                onPress={() => setSort((s) => (s === 'recents' ? 'alpha' : 'recents'))}
-                icon={<Ionicons name={sort === 'recents' ? 'swap-vertical' : 'text'} size={20} color={text} />}
-              />
-            </View>
-            {/* Only downloaded songs */}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <PopButton
-                height={48}
-                style={{ width: '100%' }}
-                fill={onlyDl ? POP_ACCENTS.lime : undefined}
-                accessibilityLabel={t('lib.onlyDownloaded')}
-                onPress={() => setOnlyDownloaded(!onlyDl)}
-                icon={<Ionicons name={onlyDl ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={23} color={onlyDl && popMode.on ? '#111111' : text} />}
-              />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <PopButton height={48} style={{ width: '100%' }} onPress={cycleLayout} accessibilityLabel="layout" icon={<Ionicons name={LAYOUT_ICON[layout]} size={21} color={text} />} />
-            </View>
           </View>
         </View>
         {/* One-time note: playlists became public by default (04/12) */}
@@ -503,6 +678,16 @@ export function LibraryScreen() {
           }}
         />
       )}
+      <CenterMenu
+        visible={meOpen}
+        title={profile.tag ? `${profile.name} #${profile.tag}` : profile.name}
+        onClose={() => setMeOpen(false)}
+        items={[
+          { icon: 'create-outline', label: t('profile.editProfile'), run: () => push({ type: 'editProfile' }) },
+          { icon: 'share-outline', label: t('profile.share'), run: () => void setTimeout(shareMine, Platform.OS === 'ios' ? 350 : 0) },
+          { icon: 'qr-code-outline', label: t('profile.scanQr'), run: () => void setTimeout(() => { if (!scanQr()) openMyQr(); }, 250) },
+        ]}
+      />
       <ProfileEditSheet
         visible={editOpen}
         name={profile.name}
@@ -563,193 +748,123 @@ export function LibraryScreen() {
     </View>
   );
 
+  void popHero;
+  void filterBtn;
+  void openLibMore; // its items moved into the avatar menu (TopCluster) // the old four buttons, kept until the switch has been tried on phones
+  void toggleFilter;
+  void underCover;
+  void heroShadow;
   // ================= Màn hình ngang =================
   // Trái: thẻ hồ sơ (ảnh bìa làm nền, phủ kính mờ) với avatar, tên, #tag, người theo dõi; bên dưới là các mục
   // (Hồ sơ, Playlist, Album, Nghệ sĩ) xếp dọc. Phải: nội dung của mục đang chọn. Mỗi bên cuộn riêng
   if (landscape) {
-    const leftW = Math.round(width * 0.4);
-    const menu: { id: Exclude<Filter, 'all'>; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-      { id: 'profile', label: t('lib.profile'), icon: 'person-circle-outline' },
-      { id: 'playlist', label: t('lib.playlists'), icon: 'list-outline' },
-      { id: 'album', label: t('lib.albums'), icon: 'disc-outline' },
-      { id: 'artist', label: t('lib.artists'), icon: 'mic-outline' },
-    ];
-    const lightText = '#FFFFFF'; // thẻ luôn có lớp tối phủ lên nên chữ trắng
+    // 10/12 (approved sideways mock): left = the same profile card as upright + the Profile / Playlists switch, in a
+    // fixed column with a hairline; right = search row + the grid, each side scrolling on its own
     return (
       <View style={{ flex: 1, flexDirection: 'row' }}>
-        <ScrollView style={{ width: leftW, flexGrow: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: pad.top + 12, paddingBottom: pad.bottom + pad.endPadding, paddingHorizontal: H_PAD }}>
-          {/* vừa xoay sang ngang: cột trái trượt vào từ trái, cột phải từ phải (rotateEnter.ts) */}
+        <ScrollView
+          style={{ width: LAND_LEFT(width), flexGrow: 0, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: theme.colors.border }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingTop: pad.top + 4 + CLUSTER_H + 8, paddingBottom: pad.bottom + pad.endPadding, paddingHorizontal: H_PAD }}
+        >
           <Animated.View entering={enter(0, 'left')}>
-          <View style={[styles.landCard, pop && solidShadow(1), { backgroundColor: profile.wallColor }, pop && { borderWidth: popMode.line, borderColor: theme.colors.border }]}>
-            {profile.cover ? (
-              <>
-                {/* Ảnh bìa: rõ ở nửa trên, mờ dần xuống dưới (bản mờ chồng lên, lộ dần theo dải chuyển từ trong suốt → đặc) */}
-                <Image source={{ uri: profile.cover }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                <MaskedView
-                  style={StyleSheet.absoluteFill}
-                  maskElement={<LinearGradient colors={['transparent', '#000']} locations={[0.3, 0.75]} style={{ flex: 1 }} />}
-                >
-                  <Image source={{ uri: profile.cover }} resizeMode="cover" blurRadius={22} style={StyleSheet.absoluteFill} />
-                </MaskedView>
-              </>
-            ) : null}
-            <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)']} locations={[0.35, 1]} style={StyleSheet.absoluteFill} />
-            <Tap kind="button" radius={SMALL_R} onPress={() => editImage('cover')} hitSlop={8} style={[styles.coverBtn, { borderRadius: SMALL_R, top: 10, right: 10 }]}>
-              <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
-            </Tap>
-            <Tap kind="button" radius={14} onPress={() => editImage('avatar')} style={[styles.avatar, { width: 84, height: 84, backgroundColor: profile.avatarColor }]}>
-              {profile.avatar ? (
-                <Image source={{ uri: profile.avatar }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-              ) : (
-                <Ionicons name="person" size={40} color="rgba(255,255,255,0.85)" />
-              )}
-            </Tap>
-            <Text numberOfLines={1} style={{ color: lightText, fontSize: 24, fontWeight: '800', marginTop: 12 }}>
-              {profile.name}
-              <Text style={{ color: 'rgba(255,255,255,0.75)', fontWeight: '600' }}> #{profile.tag}</Text>
-            </Text>
-            <View style={styles.followersRow}>
-              <FollowerStack size={28} ring="rgba(0,0,0,0.3)" />
-              <View style={{ flex: 1 }} />
-              <Tap kind="button" radius={SMALL_R} onPress={() => setEditOpen(true)} hitSlop={8} style={[styles.penBtn, { borderRadius: SMALL_R }]}>
-                <Ionicons name="pencil-outline" size={18} color="#FFFFFF" />
-              </Tap>
+            <ProfileHeroCard
+              cover={profile.cover}
+              wall={profile.wallColor}
+              avatar={profile.avatar}
+              avatarColor={profile.avatarColor}
+              name={profile.name}
+              tag={profile.tag}
+              status={myListening ? t('profile.listeningNow', { title: myListening.title, artist: myListening.artist }) : undefined}
+              online={!!myListening}
+              stats={[
+                { value: myFollowers == null ? '–' : String(myFollowers), label: t('community.followers') },
+                { value: myFollowing == null ? '–' : String(myFollowing), label: t('community.followingCount') },
+              ]}
+              sub={t('profile.hoursMonthLine', { n: String(hoursMonth) })}
+              rounds={[]}
+              onAvatar={() => setMeOpen(true)}
+              frame={avatarFrame}
+              compact
+            />
+            <View style={{ marginTop: 14 }}>
+              <SegmentSwitch options={[t('lib.profile'), t('lib.playlists')]} index={filter === 'profile' ? 0 : 1} onChange={showSection} />
             </View>
-          </View>
-          <View style={{ marginTop: 14, gap: 4 }}>
-            {menu.map((m) => {
-              const on = filter === m.id;
-              return (
-                <PopCard key={m.id} radius={14} onPress={() => toggleFilter(m.id)} fill={on ? (pop ? POP_ACCENTS.yellow : theme.colors.accent) : undefined} style={{ marginBottom: 6 }} innerStyle={styles.menuRow} accessibilityLabel={m.label}>
-                  <Ionicons name={m.icon} size={22} color={on && pop ? '#111111' : text} />
-                  <Text style={{ flex: 1, color: on && pop ? '#111111' : text, fontSize: 16, fontWeight: '700' }}>{m.label}</Text>
-                  <Ionicons name="chevron-forward" size={18} color={on && pop ? '#111111' : textSecondary} />
-                </PopCard>
-              );
-            })}
-          </View>
           </Animated.View>
         </ScrollView>
         <Animated.View entering={enter(1, 'right')} style={{ flex: 1 }}>
-          <ReorderableScrollView bounces contentContainerStyle={{ paddingTop: pad.top + 4, paddingBottom: pad.bottom + pad.endPadding }}>
+          <ReorderableScrollView bounces contentContainerStyle={{ paddingTop: pad.top + 4 + CLUSTER_H + 8, paddingBottom: pad.bottom + pad.endPadding }}>
             {filter === 'profile' ? (
               <View style={{ paddingHorizontal: H_PAD, marginTop: 8 }}>
-                <ProfileFeed />
+                <>
+                {profileBar}
+                <ProfileFeed tab={profileTab} hideTabs />
+                </>
               </View>
             ) : (
               <>
                 {listControls}
                 <View style={{ paddingHorizontal: H_PAD, marginTop: 16 }}>{renderItems()}</View>
+                {!withNewTile && addRow}
               </>
             )}
           </ReorderableScrollView>
         </Animated.View>
         {overlays}
+        <TabHeader top={pad.top + 4} title={t('tab.library')} right={undefined} />
       </View>
     );
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <GlassScroll y={scrollY}>
-    <ReorderableScrollView bounces scrollYOut={scrollY} contentContainerStyle={{ paddingBottom: pad.bottom + pad.endPadding }}>
+    <ReorderableScrollView bounces benchName="library" scrollYOut={scrollY} contentContainerStyle={{ paddingBottom: pad.bottom + pad.endPadding }}>
       {/* vừa xoay về dọc: trượt từ dưới lên vào chỗ (rotateEnter.ts) */}
       <Animated.View entering={enter(0, 'up')} style={{ width: '100%' }}>
-        {pop ? popHero : (
-        <>
-        {/* Ảnh bìa (wall) của profile: ảnh người dùng chọn, mờ dần xuống màu nền. Chưa có ảnh thì là dải màu như cũ */}
-        {profile.cover ? (
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: COVER_H }}>
-            <StretchyBg scrollY={scrollY} height={COVER_H}>
-            {/* Ảnh bìa: rõ ở trên, nhoè dần xuống dưới, rồi TAN hẳn (mặt nạ làm trong suốt dần) vào nền phía sau.
-                Trước đây phủ một dải màu nền lên đáy ảnh: nền có hoạ tiết (trời sao, ảnh, video) thì lộ thành một đường viền */}
-            <MaskedView
-              style={StyleSheet.absoluteFill}
-              maskElement={<LinearGradient colors={['#000', '#000', 'transparent']} locations={[0, 0.55, 1]} style={{ flex: 1 }} />}
-            >
-              <Image source={{ uri: profile.cover }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-              <MaskedView style={StyleSheet.absoluteFill} maskElement={<LinearGradient colors={['transparent', '#000']} locations={[0.3, 0.75]} style={{ flex: 1 }} />}>
-                <Image source={{ uri: profile.cover }} resizeMode="cover" blurRadius={22} style={StyleSheet.absoluteFill} />
-              </MaskedView>
-              <LinearGradient
-                // Phủ nhẹ màu tối/sáng của theme (ngược với màu chữ) cho chữ nổi
-                colors={[withAlpha(underCover, 0.12), withAlpha(underCover, 0.3), withAlpha(underCover, 0.35)]}
-                locations={[0, 0.4, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            </MaskedView>
-            </StretchyBg>
-          </View>
-        ) : (
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 320 }}>
-            <StretchyBg scrollY={scrollY} height={320}>
-              <LinearGradient
-                colors={[theme.colors.glassTint === 'dark' ? profile.wallColor : profile.wallColor + '55', withAlpha(profile.wallColor, 0)]}
-                style={StyleSheet.absoluteFill}
-              />
-            </StretchyBg>
-          </View>
-        )}
-        {/* Nút đổi ảnh bìa */}
-        <Tap
-          kind="button"
-          radius={SMALL_R}
-          onPress={() => editImage('cover')}
-          hitSlop={8}
-          style={[styles.coverBtn, { borderRadius: SMALL_R, top: pad.top + 10, right: pad.right + H_PAD }]}
-        >
-          <Ionicons name="camera-outline" size={18} color="#FFFFFF" />
-        </Tap>
-
-        {/* Header profile: cả cụm (avatar, tên, các tab, danh sách) nằm thấp xuống khoảng 1/3 màn hình,
-            phần trên để trống cho ảnh bìa hiện rõ. Ảnh bìa vẫn giữ nguyên vị trí và chiều cao */}
-        <View style={{ paddingTop: Math.max(pad.top + 28, Math.round(Math.min(height * 0.3, COVER_H * 0.56))), paddingHorizontal: H_PAD, flexDirection: 'row', gap: 16, alignItems: 'flex-end' }}>
-          <Tap kind="button" radius={14} onPress={() => editImage('avatar')} style={[styles.avatar, { backgroundColor: profile.avatarColor }]}>
-            {profile.avatar ? (
-              <Image source={{ uri: profile.avatar }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-            ) : (
-              <Ionicons name="person" size={52} color="rgba(255,255,255,0.85)" />
-            )}
-            {/* Biểu tượng nhỏ cho biết bấm vào để đổi ảnh */}
-            <View style={[styles.avatarEdit, { borderRadius: squareRadius(26) }]}>
-              <Ionicons name="camera" size={14} color="#FFFFFF" />
-            </View>
-          </Tap>
-          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[{ color: hero.text, fontSize: 30, fontWeight: '800', marginTop: 2 }, heroShadow, df]}>
-              {profile.name}
-              <Text style={{ color: hero.sub, fontWeight: '600' }}> #{profile.tag}</Text>
-            </Text>
-            <View style={styles.followersRow}>
-              {/* + : import a playlist from Spotify */}
-              <Tap kind="button" radius={PLUS_R} onPress={() => push({ type: 'import' })} hitSlop={6} accessibilityLabel={t('import.title')} style={[styles.plusBtn, { borderRadius: PLUS_R, borderColor: hero.sub }]}>
-                <Ionicons name="add" size={18} color={hero.text} />
-              </Tap>
-              <View style={{ marginLeft: 10 }}>
-                <FollowerStack ring={theme.background.color} />
-              </View>
-              {/* Nút bút (cùng cỡ với nút đổi ảnh bìa): mở popup sửa tên và hashtag */}
-              <Tap kind="button" radius={SMALL_R} onPress={() => setEditOpen(true)} hitSlop={8} style={[styles.penBtn, { borderRadius: SMALL_R, marginLeft: 10 }]}>
-                <Ionicons name="pencil-outline" size={18} color="#FFFFFF" />
-              </Tap>
-            </View>
+        {/* Profile card (redesign 07/12): the cover fills the card; Edit profile, my QR code, Share profile. The old
+            glass / Pop headers above stay in the file, unused, until the card has been tried on phones */}
+        <View style={{ paddingTop: pad.top + HEADER_GAP, paddingHorizontal: H_PAD }}>
+          {/* 08/12 header: Alex · "Library" · filter float over this spot (TabHeader below), so they stay while scrolling */}
+          <View style={{ height: HEADER_H }} />
+          <View style={{ marginTop: 14 }}>
+            <ProfileHeroCard
+              cover={profile.cover}
+              wall={profile.wallColor}
+              avatar={profile.avatar}
+              avatarColor={profile.avatarColor}
+              name={profile.name}
+              tag={profile.tag}
+              status={myListening ? t('profile.listeningNow', { title: myListening.title, artist: myListening.artist }) : undefined}
+              online={!!myListening}
+              stats={[
+                { value: myFollowers == null ? '–' : String(myFollowers), label: t('community.followers') },
+                { value: myFollowing == null ? '–' : String(myFollowing), label: t('community.followingCount') },
+              ]}
+              sub={t('profile.hoursMonthLine', { n: String(hoursMonth) })}
+              // 09/12: Edit profile left the card — tapping the avatar offers it (and the photo); it is in Settings too.
+              // My QR and Share are in Home's side panel (AccountDrawer)
+              rounds={[]}
+              // 09/12: the avatar opens a small menu in the middle of the screen (Edit profile / Share / Scan QR); the
+              // camera button on the cover is gone — pictures change on the Edit profile page
+              onAvatar={() => setMeOpen(true)}
+              frame={avatarFrame}
+            />
           </View>
         </View>
 
-        </>
-        )}
-
-        {/* Filter chips as 4 equal Pop buttons (04/12): selected = yellow, labels shrink instead of overflowing */}
-        <View style={{ paddingHorizontal: H_PAD, marginTop: 28, flexDirection: 'row', gap: 10 }}>
-          {filterBtn(t('lib.profile'), filter === 'profile', () => toggleFilter('profile'))}
-          {filterBtn(t('lib.playlists'), filter === 'playlist', () => toggleFilter('playlist'))}
-          {filterBtn(t('lib.albums'), filter === 'album', () => toggleFilter('album'))}
-          {filterBtn(t('lib.artists'), filter === 'artist', () => toggleFilter('artist'))}
+        {/* Profile / Playlists switch (07/12); Albums and Artists moved into the filter menu of the corner pill */}
+        <View style={{ paddingHorizontal: H_PAD, marginTop: 28 }}>
+          <SegmentSwitch options={[t('lib.profile'), t('lib.playlists')]} index={filter === 'profile' ? 0 : 1} onChange={showSection} />
         </View>
 
         {/* Mục Profile: bài đăng / đăng lại / share thay cho danh sách thư viện */}
         {filter === 'profile' ? (
           <View style={{ paddingHorizontal: H_PAD, marginTop: 12 }}>
-            <ProfileFeed />
+            <>
+                {profileBar}
+                <ProfileFeed tab={profileTab} hideTabs />
+                </>
           </View>
         ) : (
         <>
@@ -758,16 +873,26 @@ export function LibraryScreen() {
         <View style={{ paddingHorizontal: H_PAD, marginTop: 16 }}>
           {renderItems()}
         </View>
+        {!withNewTile && addRow}
         </>
         )}
       </Animated.View>
       {overlays}
     </ReorderableScrollView>
     </GlassScroll>
+    <TabHeader top={pad.top + HEADER_GAP} title={t('tab.library')} y={scrollY} right={undefined} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flatField: { flex: 1, height: 42, borderRadius: 21, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  newTile: { borderRadius: 16, borderCurve: 'continuous', borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  gridTitle: { fontSize: 14, fontWeight: '700', marginTop: 8 },
+  gridSub: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+  libHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 },
+  libMore: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   popCover: { height: 180, borderRadius: 18, borderCurve: 'continuous' },
   popBtn: { width: 36, height: 36, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 112, height: 112, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
@@ -785,7 +910,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center',
   },
   landCard: { borderRadius: 22, overflow: 'hidden', padding: 16, paddingTop: 22 },
-  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 13, borderRadius: 14 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14 },
   followersRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
   plusBtn: { width: 30, height: 30, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   follower: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, ScrollViewInstance, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './T';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
+import { BlurView } from './kit/Blur';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../theme/ThemeProvider';
 import { useT } from '../i18n';
@@ -15,7 +16,7 @@ import { popMode, POP_ACCENTS } from '../theme/pop';
 import { SquareBox } from './TicketPost';
 import { Tap } from './Tap';
 
-const EASE = Easing.bezier(0.23, 1, 0.32, 1);
+import { EASE_OUT as EASE } from '../theme/motion';
 
 // Comments as a popup: the post is lifted over a blurred, dimmed screen, the comments sit under it and the input is
 // pinned at the bottom. Tapping anywhere outside the post, the comments and the input closes it. While the keyboard
@@ -159,9 +160,9 @@ export function CommentsPopup({ post, postMine, card, onClose, onOpenUser }: {
                 {list === null && !failed ? (
                   <ActivityIndicator color="#fff" style={{ marginVertical: 24 }} />
                 ) : failed && !list ? (
-                  <Pressable onPress={load} style={[styles.note, edge, { backgroundColor: bubbleFill }]}>
+                  <Tap kind="button" radius={16} onPress={load} style={[styles.note, edge, { backgroundColor: bubbleFill }]}>
                     <Text style={{ color: text, textAlign: 'center' }}>{t('community.loadFailed')}</Text>
-                  </Pressable>
+                  </Tap>
                 ) : list && list.length === 0 ? (
                   <View style={[styles.note, edge, { backgroundColor: bubbleFill }]}>
                     <Text style={{ color: textSecondary, textAlign: 'center' }}>{t('community.noComments')}</Text>
@@ -239,5 +240,5 @@ const styles = StyleSheet.create({
   bubble: { flex: 1, flexDirection: 'row', gap: 8, borderRadius: 16, borderCurve: 'circular', paddingHorizontal: 12, paddingVertical: 8 },
   note: { borderRadius: 16, borderCurve: 'circular', padding: 16, marginTop: 4 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
-  input: { flex: 1, minHeight: 44, maxHeight: 110, borderRadius: 14, borderCurve: 'circular', paddingHorizontal: 14, paddingTop: 11, paddingBottom: 11, fontSize: 15 },
+  input: { flex: 1, minHeight: 44, maxHeight: 110, borderRadius: 14, borderCurve: 'circular', paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, fontSize: 15 },
 });

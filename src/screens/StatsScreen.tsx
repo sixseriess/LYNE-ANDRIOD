@@ -1,13 +1,15 @@
 // Thống kê nghe nhạc (Home → nút biểu đồ): tổng thời gian nghe, nghe theo ngày / tháng, giờ hay nghe,
 // top bài và top nghệ sĩ trong Tuần / Tháng / Năm. Tính từ lịch sử nghe trong máy (được sao lưu theo tài khoản).
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/T';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useContentInsets } from '../components/FloatingDock';
 import { useNav } from '../nav/Nav';
 import { useAnimatedBack, useEntered } from '../nav/SwipeBack';
 import { useT } from '../i18n';
+import { FrostFill } from '../components/kit/FrostFill';
 import { GlassFill, glassShadow, squareRadius, SQUIRCLE } from '../components/Glass';
 import { SmartImage } from '../components/Cover';
 import { usePlayerPick } from '../player/PlayerProvider';
@@ -61,8 +63,9 @@ export function StatsScreen() {
   };
 
   const card = (children: React.ReactNode, style?: object) => (
-    <View style={[styles.card, glassShadow(0.9, light), style]}>
-      <GlassFill radius={R} solid={0.45} slab />
+    // 11/12 (Tyson): the whole page is a light frost — cards, back button and range pills, no glass and no shadow
+    <View style={[styles.card, style]}>
+      <FrostFill radius={R} />
       {children}
     </View>
   );
@@ -86,7 +89,7 @@ export function StatsScreen() {
           <Tap kind="button" radius={CIRCLE_R} shadow="fill" onPress={goBack} hitSlop={10} style={[styles.circle, { borderRadius: CIRCLE_R }]}>
             {(p) => (
               <>
-                <GlassFill radius={CIRCLE_R} solid={0.35} slab press={p} />
+                <FrostFill radius={CIRCLE_R} />
                 <Ionicons name="chevron-back" size={24} color={text} />
               </>
             )}
@@ -106,7 +109,7 @@ export function StatsScreen() {
                 onPress={() => setRange(r)}
                 style={[styles.range, on && { backgroundColor: accent }, popMode.on && !on && { backgroundColor: theme.colors.surface }, popEdge(true)]}
               >
-                {!on && !popMode.on && <GlassFill radius={18} solid={0.35} slab />}
+                {!on && !popMode.on && <FrostFill radius={20} />}
                 <Text style={{ color: on ? onAccent : text, fontWeight: '700', fontSize: 14 }}>{t(`stats.${r}` as any)}</Text>
               </Tap>
             );
@@ -247,14 +250,14 @@ const styles = StyleSheet.create({
   circle: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '800' },
   ranges: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 6 },
-  range: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, ...SQUIRCLE },
+  range: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, ...SQUIRCLE },
   card: { marginTop: 14, padding: 16, borderRadius: R, ...SQUIRCLE },
   cardTitle: { fontSize: 17, fontWeight: '800' },
   bars: { flexDirection: 'row', alignItems: 'flex-end', height: 120, marginTop: 16, gap: 4 },
   barCol: { flex: 1, height: '100%', alignItems: 'center' },
   barTrack: { flex: 1, width: '100%', justifyContent: 'flex-end' },
   bar: { width: '100%' },
-  barLabel: { fontSize: 10, fontWeight: '600', marginTop: 5 },
+  barLabel: { fontSize: 10, fontWeight: '600', marginTop: 4 },
   hourAxis: { flexDirection: 'row', justifyContent: 'space-between' },
   songRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   rank: { width: 18, fontSize: 15, fontWeight: '800', textAlign: 'center' },

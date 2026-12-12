@@ -2,7 +2,8 @@
 // refuses everyone else, the app just hides the entry). Every device that has "Send diagnostics" on appears here:
 // model, OS, app version, a health colour for the last 7 days; open one to see its days and ask for a day's log.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/T';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useContentInsets } from '../components/FloatingDock';
@@ -147,7 +148,7 @@ export function AdminScreen() {
 
       <View style={[styles.search, { backgroundColor: surface }, popEdge()]}>
         <Ionicons name="search" size={16} color={textSecondary} />
-        <TextInput value={q} onChangeText={setQ} placeholder="Model, OS or version" placeholderTextColor={textSecondary} style={{ flex: 1, color: text, paddingVertical: 9 }} />
+        <TextInput value={q} onChangeText={setQ} placeholder="Model, OS or version" placeholderTextColor={textSecondary} style={{ flex: 1, color: text, paddingVertical: 8 }} />
       </View>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
         {(['all', 'red', 'yellow', 'green'] as const).map((f) => (
@@ -182,7 +183,7 @@ export function AdminScreen() {
             first
             left={<Dot s={s} />}
             title={d.model || 'Unknown device'}
-            hint={`${d.os} · LYNE ${d.app_version}${d.channel ? ` (${d.channel})` : ''} · seen ${ago(d.last_seen)} ago`}
+            hint={`${d.os} · ZYX ${d.app_version}${d.channel ? ` (${d.channel})` : ''} · seen ${ago(d.last_seen)} ago`}
             onPress={() => push({ type: 'adminDevice', id: d.device_id })}
             right={<Ionicons name="chevron-forward" size={18} color={textSecondary} />}
           />
@@ -274,7 +275,7 @@ export function AdminDeviceScreen({ id }: { id: string }) {
       <PageHeader title={device?.model || 'Device'} />
       {device && (
         <Text style={{ color: textSecondary, marginTop: 8, lineHeight: 20 }}>
-          {device.os} · LYNE {device.app_version}
+          {device.os} · ZYX {device.app_version}
           {device.channel ? ` (${device.channel})` : ''} · update {device.update_id.slice(0, 8)}
           {'\n'}first seen {ago(device.first_seen)} ago · last seen {ago(device.last_seen)} ago
           {'\n'}id {device.device_id}
@@ -328,6 +329,6 @@ export function AdminDeviceScreen({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, paddingHorizontal: 12, marginTop: 14 },
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14 },
-  btn: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10 },
+  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
+  btn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12 },
 });

@@ -1,6 +1,7 @@
 // Music room popups (04/12): Chat, Host queue, People. All three float over the room and close on a tap outside.
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeIn, FadeInDown, FadeInLeft, FadeInRight, LinearTransition, useReducedMotion } from 'react-native-reanimated';
@@ -11,7 +12,7 @@ import type { Track } from '../data/mock';
 import { roomPlaylistTracks, sendMessage, type Room, type RoomMember, type RoomMessage, type RoomPlaylist } from '../data/rooms';
 import { getProfileCard, setFollow } from '../data/community';
 import { currentAccount } from '../data/auth';
-import { GlassFill } from './Glass';
+import { FrostFill } from './kit/FrostFill';
 import { useActionSheet } from './ActionSheet';
 import { Avatar, CoverBox, FloatPopup, PopButton, PopCard, PopInput, PopupHeader, alpha } from './PopKit';
 
@@ -118,7 +119,7 @@ export function ChatPanel({ roomId, members, messages }: { roomId: string; membe
               item.id.startsWith('tmp:') ? { opacity: 0.65 } : null, // still on its way to the server
             ]}
           >
-            {!mine && !pop && <GlassFill radius={R} solid={0.5} slab lens={false} />}
+            {!mine && !pop && <FrostFill radius={R} />}
             <Text style={{ color: ink, fontSize: 15, lineHeight: 20 }}>{item.text}</Text>
             <Text style={{ color: ink, opacity: 0.6, fontSize: 11, fontWeight: '700', alignSelf: 'flex-end', marginTop: 2 }}>{hhmm(item.at)}</Text>
           </View>
@@ -199,7 +200,7 @@ function PlaylistRow({ roomId, p, open, onToggle, index }: { roomId: string; p: 
   }, [open, tracks, roomId, p.id]);
 
   return (
-    <Animated.View entering={index < 12 ? FadeInDown.delay(reduced ? 0 : index * 30).duration(reduced ? 80 : 220) : undefined} layout={reduced ? undefined : LinearTransition.duration(200)} style={{ marginBottom: 9 }}>
+    <Animated.View entering={index < 12 ? FadeInDown.delay(reduced ? 0 : index * 30).duration(reduced ? 80 : 220) : undefined} layout={reduced ? undefined : LinearTransition.duration(200)} style={{ marginBottom: 8 }}>
       <PopCard radius={16} onPress={onToggle} fill={open ? POP_ACCENTS.yellow : undefined} innerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8 }}>
         <CoverBox uri={p.thumb} size={42} icon={p.id === 'liked' ? 'heart' : 'musical-notes'} />
         <View style={{ flex: 1 }}>
@@ -315,7 +316,7 @@ export function PeoplePopup({ members, myId, onOpenUser, onClose }: { members: R
           <PopupHeader title={t('room.peopleTitle', { n: members.length })} onClose={close} />
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 14 }}>
             {members.map((m, i) => (
-              <Animated.View key={m.userId} entering={i < 12 ? FadeInDown.delay(reduced ? 0 : i * 30).duration(reduced ? 80 : 220) : undefined} style={{ marginBottom: 9 }}>
+              <Animated.View key={m.userId} entering={i < 12 ? FadeInDown.delay(reduced ? 0 : i * 30).duration(reduced ? 80 : 220) : undefined} style={{ marginBottom: 8 }}>
                 <PopCard
                   radius={16}
                   onPress={() => {

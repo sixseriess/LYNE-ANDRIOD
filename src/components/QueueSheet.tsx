@@ -1,7 +1,13 @@
+import { skinMode } from '../theme/skin';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
-import { GlassFill } from './Glass';
+import { FrostFill } from './kit/FrostFill';
+import { popupFill } from './kit/popupFill';
+import { BlurView } from './kit/Blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import RNMaskedView from '@react-native-masked-view/masked-view';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, GestureHandlerRootView, GestureStateManager, useNativeGesture, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -14,12 +20,16 @@ import { Reorderable } from './Reorderable';
 import { ReorderableScrollView } from './ReorderableScrollView';
 import { Tap } from './Tap';
 
+const MaskedView = RNMaskedView as unknown as React.ComponentType<any>;
+const EDGE_H = 34; // how tall the blurred strip under the header is
+
 // Colours: white on dark glass normally; in Pop the sheet is a flat outlined card in the theme's card colour,
 // so text follows the theme (set on every render of the sheet)
 let SOFT = 'rgba(255,255,255,0.6)';
 let FG = '#FFFFFF';
 let POP = false;
 const PAD = 16;
+const SHOW_WHY = false;
 const ROW_H = 60;
 const PAGE = 40; // số bài chờ dựng mỗi lần // mỗi bài trong hàng đợi cao đúng chừng này (ảnh 48 + đệm 6 trên dưới)
 
@@ -175,32 +185,46 @@ export function QueueSheet({ visible, onClose, inModal }: { visible: boolean; on
   const [limit, setLimit] = useState(PAGE);
   const allNext = queue.length - index - 1;
   const upNext = useMemo(() => queue.slice(index + 1, index + 1 + limit).map((q) => ({ id: q.qid, item: q })), [queue, index, limit]);
-  const listW = Math.max(0, Math.min(box.width, 520) - PAD * 2);
+  // sheet width minus the list's side padding (10) and the Next up tile's padding (8): the × no longer runs off the edge
+  const listW = Math.max(0, Math.min(box.width - 16, 520) - 10 * 2 - 8 * 2);
+  // 08/12 (Tyson): rows scrolled up under the header blur out instead of being cut by a hard line. The strip is a static
+  // BlurView faded in by the scroll position (opacity only; animating blur intensity re-renders the blur each frame)
+  const edgeStyle = useAnimatedStyle(() => ({ opacity: interpolate(listY.value, [0, 24], [0, 1], 'clamp') }));
 
+  // Queue redesign 07/12 (same logic, new look): the song playing sits in its own tile, the songs after it in one
+  // tile under it; rounder covers, the "why" of a suggested song as a pill, × as a small round button
   const row = (q: QueueItem, current: boolean) => (
-    <View style={styles.row}>
-      <Cover track={q} style={[{ width: 48, height: 48, borderRadius: 4 }, POP && { borderRadius: 9, borderWidth: 2, borderColor: theme.colors.border }]}>
+    <View style={[styles.row, current && { paddingVertical: 0 }, skinMode.id === 'material' && !current ? { backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 14, paddingHorizontal: 8, marginVertical: 1.5 } : null]}>
+      <Cover track={q} style={[{ width: current ? 58 : 46, height: current ? 58 : 46, borderRadius: current ? 18 : 12 }, POP && { borderWidth: 2, borderColor: theme.colors.border }]}>
         <Ionicons name="musical-notes" size={18} color="rgba(255,255,255,0.8)" />
       </Cover>
       <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ color: current ? (POP ? theme.colors.accentText : accent) : FG, fontSize: 15, fontWeight: POP ? '800' : '600' }}>
+        {current && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="stats-chart" size={10} color={SOFT} />
+            <Text style={{ color: SOFT, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 }}>{t('queue.nowPlaying')}</Text>
+          </View>
+        )}
+        <Text numberOfLines={1} style={{ color: FG, fontSize: current ? 16 : 14.5, fontWeight: current ? '800' : '700', marginTop: current ? 2 : 0 }}>
           {q.title}
         </Text>
-        <Text numberOfLines={1} style={{ color: SOFT, fontSize: 13, marginTop: 2 }}>
+        <Text numberOfLines={1} style={{ color: SOFT, fontSize: current ? 12.5 : 12, marginTop: 1 }}>
           {q.auto ? '✦ ' : ''}
           {q.artist}
         </Text>
       </View>
       {/* Suggested songs: why this one (an artist you listen to a lot, or similar to what's playing) */}
-      {q.auto && q.why && !current && (
-        <View style={[styles.why, POP && { backgroundColor: '#D4F25A', borderWidth: 1.5, borderColor: '#111111' }]}>
-          <Text style={{ color: POP ? '#111111' : '#FFFFFF', fontSize: 11, fontWeight: '800' }}>{t(q.why === 'artist' ? 'queue.why.artist' : q.why === 'genre' ? 'queue.why.genre' : 'queue.why.similar')}</Text>
+      {/* hidden (Tyson 07/12): the reason stays on the queue item, not on screen */}
+      {SHOW_WHY && q.auto && q.why && !current && (
+        <View style={[styles.why, POP ? { backgroundColor: '#D4F25A', borderWidth: 1.5, borderColor: theme.colors.border } : { backgroundColor: accent }]}>
+          <Text style={{ color: POP ? '#111111' : theme.colors.onAccent, fontSize: 11, fontWeight: '700' }}>{t(q.why === 'artist' ? 'queue.why.artist' : q.why === 'genre' ? 'queue.why.genre' : 'queue.why.similar')}</Text>
         </View>
       )}
     </View>
   );
 
   const current = queue[index] as QueueItem | undefined;
+  const tileSkin = POP ? { backgroundColor: theme.colors.surface, borderWidth: 2.5, borderColor: theme.colors.border } : { backgroundColor: popupFill(false) };
   if (!armed && !inModal) return <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={(e) => setBox(e.nativeEvent.layout)} />;
   if (inModal && !visible && !glass) return null;
 
@@ -213,32 +237,35 @@ export function QueueSheet({ visible, onClose, inModal }: { visible: boolean; on
       </Animated.View>
 
       <GestureDetector gesture={bodyPan}>
-      <Animated.View style={[styles.sheet, { height: sheetH, width: Math.min(box.width, 520) }, sheetStyle]}>
+      <Animated.View style={[styles.sheet, { height: sheetH, width: Math.min(box.width - 16, 520) }, sheetStyle]}>
         {/* Kính trong suốt, mờ nhẹ phần player phía sau */}
-        <GlassFill radius={24} solid={0.6} slab dark={!POP} lens={false} />
+        <FrostFill radius={32} wash={0.72} dark={!POP} /> {/* 11/12 (Tyson): frosted (was glass) */}
         {/* Thanh trên: kéo lên / xuống */}
         <GestureDetector gesture={headerPan}>
         <View collapsable={false} style={{ paddingHorizontal: PAD, paddingBottom: 8 }}>
           <View style={[styles.grab, POP && { backgroundColor: SOFT }]} />
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ flex: 1, color: FG, fontSize: 20, fontWeight: '800' }}>{t('queue.title')}</Text>
-            <Text style={{ color: SOFT, fontSize: 13, fontWeight: '600', marginRight: 8 }}>{t('queue.autoplay')}</Text>
+            <Text style={{ flex: 1, color: FG, fontSize: 26, fontWeight: '800', letterSpacing: -0.5 }}>{t('queue.title')}</Text>
+            <Text style={{ color: SOFT, fontSize: 14, fontWeight: '700', marginRight: 10 }}>{t('queue.autoplay')}</Text>
             <Switch value={autoplay} onValueChange={setAutoplay} trackColor={{ true: accent, false: POP ? theme.colors.switchOff : '#3A3A3A' }} />
           </View>
         </View>
         </GestureDetector>
 
+        <View style={{ flex: 1 }}>
         <ReorderableScrollView
           scrollEnabled={full}
           scrollYOut={listY}
           reorderingOut={reordering}
           nativeGesture={listNative}
           // Scrolled to the bottom: show the next page of the queue, or (at the very end) load more suggestions
-          onNearEnd={() => (allNext > upNext.length ? setLimit((l) => l + PAGE) : loadMoreSuggestions())} contentContainerStyle={{ paddingHorizontal: PAD, paddingBottom: insets.bottom + 32 }}>
-          <Text style={[styles.section, { color: SOFT }]}>{t('queue.nowPlaying')}</Text>
-          {current ? row(current, true) : <Text style={{ color: SOFT }}>{t('queue.nothing')}</Text>}
+          onNearEnd={() => (allNext > upNext.length ? setLimit((l) => l + PAGE) : loadMoreSuggestions())} contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: insets.bottom + 32 }}>
+          <View style={[styles.tile, tileSkin, { paddingVertical: 10, paddingLeft: 10 }]}>
+            {current ? row(current, true) : <Text style={{ color: SOFT, padding: 6 }}>{t('queue.nothing')}</Text>}
+          </View>
 
-          <Text style={[styles.section, { color: SOFT, marginTop: 20 }]}>{t('queue.next')}</Text>
+          <View style={[styles.tile, tileSkin, { marginTop: 10, paddingHorizontal: 8 }]}>
+          <Text style={[styles.section, { color: SOFT }]}>{t('queue.next')}</Text>
           {upNext.length === 0 && !radioLoading && (
             <Text style={{ color: SOFT, fontSize: 14 }}>
               {t(autoplay ? 'queue.endAuto' : 'queue.end')}
@@ -262,8 +289,8 @@ export function QueueSheet({ visible, onClose, inModal }: { visible: boolean; on
                   <Tap kind="row" radius={12} style={{ flex: 1 }} onPress={() => jumpTo(item.qid)}>
                     {row(item, false)}
                   </Tap>
-                  <Tap kind="button" radius={16} onPress={() => removeFromQueue(item.qid)} hitSlop={10} style={{ padding: 6 }}>
-                    <Ionicons name="close" size={20} color={SOFT} />
+                  <Tap kind="button" radius={16} onPress={() => removeFromQueue(item.qid)} hitSlop={8} accessibilityLabel={t('queue.remove')} style={[styles.x, POP ? { borderWidth: 2, borderColor: theme.colors.border } : { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+                    <Ionicons name="close" size={14} color={FG} />
                   </Tap>
                 </View>
               )}
@@ -281,9 +308,18 @@ export function QueueSheet({ visible, onClose, inModal }: { visible: boolean; on
             </View>
           )}
           {upNext.some((x) => x.item.auto) && (
-            <Text style={{ color: SOFT, fontSize: 12, marginTop: 14 }}>{t('queue.note')}</Text>
+            <Text style={{ color: SOFT, fontSize: 11.5, lineHeight: 16, paddingHorizontal: 8, paddingTop: 8 }}>{t('queue.note')}</Text>
           )}
+          </View>
         </ReorderableScrollView>
+        {Platform.OS !== 'web' && (
+          <Animated.View pointerEvents="none" style={[styles.edgeBlur, edgeStyle]}>
+            <MaskedView style={StyleSheet.absoluteFill} maskElement={<LinearGradient colors={['#000', '#000', 'transparent']} locations={[0, 0.45, 1]} style={{ flex: 1 }} />}>
+              <BlurView flat="none" intensity={28} tint={POP ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />
+            </MaskedView>
+          </Animated.View>
+        )}
+        </View>
       </Animated.View>
       </GestureDetector>
     </View>
@@ -297,14 +333,18 @@ export function QueueSheet({ visible, onClose, inModal }: { visible: boolean; on
 }
 
 const styles = StyleSheet.create({
+  // a floating card 8 pt off the edges, all four corners round (redesign 07/12)
   sheet: {
     position: 'absolute',
-    bottom: 0,
+    bottom: 8,
     alignSelf: 'center',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderRadius: 32,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
+  edgeBlur: { position: 'absolute', top: 0, left: 0, right: 0, height: EDGE_H },
+  tile: { borderRadius: 26, borderCurve: 'continuous', paddingVertical: 10 },
+  x: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
   edge: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     borderTopLeftRadius: 20,
@@ -313,8 +353,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
     borderColor: 'rgba(255,255,255,0.18)',
   },
-  grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)', marginTop: 8, marginBottom: 12 },
-  section: { color: SOFT, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+  grab: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)', marginTop: 8, marginBottom: 12 },
+  section: { color: SOFT, fontSize: 12, fontWeight: '600', marginBottom: 6, paddingHorizontal: 8, paddingTop: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
-  why: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.14)' },
+  why: { height: 24, paddingHorizontal: 8, borderRadius: 12, justifyContent: 'center' },
 });

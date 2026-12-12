@@ -54,10 +54,10 @@ function send(reason: string, title: string, lines: LogLine[], level: Sentry.Sev
     Sentry.withScope((scope) => {
       scope.setTag('blackbox', reason);
       // One Sentry issue per kind of report (the title carries the details, which used to split them into many)
-      scope.setFingerprint(['zyx-blackbox', reason]);
+      scope.setFingerprint(['lyne-blackbox', reason]);
       scope.setExtra('log_lines', lines.length);
       scope.setExtra('sample_rate', SAMPLE_RATE[reason] ?? 1); // to scale the counts back up when reading Sentry
-      scope.addAttachment({ filename: `zyx-log-${reason}.txt`, data: text, contentType: 'text/plain' });
+      scope.addAttachment({ filename: `lyne-log-${reason}.txt`, data: text, contentType: 'text/plain' });
       Sentry.captureMessage(`LYNE log · ${title}`, level);
     });
   } catch {}

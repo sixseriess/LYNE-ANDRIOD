@@ -4,7 +4,7 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { hapticSnap } from './haptics';
 import { beginMotion, endMotion } from './JankMonitor';
-import { BlurView } from 'expo-blur';
+import { BlurView } from './kit/Blur';
 import Animated, { Easing, interpolate, makeMutable, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { usePlayerPick } from '../player/PlayerProvider';
 import { SmartImage } from './Cover';
@@ -172,7 +172,7 @@ export function PlayerTransition({ open, onClose, onClosed, onOpened, onReopen, 
         sized.value = isSized ? 1 : 0;
         fadeSV.value = isSized && o.fade ? 1 : 0;
         // Ghi nhật ký bằng số thật: đọc lại giá trị chuyển động ngay sau khi gán thì luồng JS còn trả số cũ ("bong bóng 1×1")
-        from = `${o.h > 0 && o.w / o.h > 2.2 ? 'từ viên mini player' : isSized ? 'từ bong bóng dock LYNE' : 'từ bong bóng'} ${Math.round(o.w)}×${Math.round(o.h)}`;
+        from = `${o.h > 0 && o.w / o.h > 2.2 ? 'từ viên mini player' : isSized ? 'từ bong bóng dock ZYX' : 'từ bong bóng'} ${Math.round(o.w)}×${Math.round(o.h)}`;
         p.value = 0;
         flung.value = 0;
         openSize.current = { W, H };
@@ -471,7 +471,7 @@ export function PlayerTransition({ open, onClose, onClosed, onOpened, onReopen, 
                 mắt thấy chuyển động liền mạch hơn, che luôn những khung hình chưa kịp vẽ */}
             {Platform.OS === 'ios' && (
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, veil]}>
-                <BlurView intensity={40} tint={light ? "light" : "dark"} style={StyleSheet.absoluteFill} />
+                <BlurView flat="none" intensity={40} tint={light ? "light" : "dark"} style={StyleSheet.absoluteFill} />
               </Animated.View>
             )}
           </TransitionContext.Provider>

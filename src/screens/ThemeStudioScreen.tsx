@@ -1,9 +1,12 @@
 import React, { useRef, useState } from 'react';
+import { FrostFill } from '../components/kit/FrostFill';
 import { hasLiquidGlass } from '../components/Glass';
 import { GLASS_MATERIALS, GLASS_TYPES, type LensMaterial } from '../components/glass/materials';
-import { ActivityIndicator, Alert, GestureResponderEvent, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Alert, GestureResponderEvent, ScrollView, StyleSheet, useColorScheme, View } from 'react-native';
+import { Text } from '../components/T';
 import { Ionicons } from '@expo/vector-icons';
-import { systemPreset, useTheme } from '../theme/ThemeProvider';
+import { systemPreset, themeUsesCover, useTheme } from '../theme/ThemeProvider';
+import { ACCENT_IDS, ACCENTS, isLightBg } from '../theme/accents';
 import { useThemeTransition } from '../theme/ThemeTransition';
 import { AMBIENT_PRESETS, AmbientPresetId, Palette, PRESET_ORDER, PRESETS, ThemePresetId } from '../theme/presets';
 import type { BackgroundType } from '../theme/types';
@@ -22,6 +25,14 @@ import { Group, GROUP_COLORS, PageHeader, Row, Seg, Toggle } from '../components
 import { GlassFill, glassShadow } from '../components/Glass';
 import { POP_LINES, POP_PATTERNS, POP_SHADOW_COLORS, POP_SHADOWS, POP_THEME_NAMES, POP_THEME_ORDER, POP_THEMES, popSystemTheme, type PopThemeId } from '../theme/pop';
 import { Tap } from '../components/Tap';
+import { ThemeArt } from '../components/ThemeArt';
+import { CenterMenu } from '../components/CenterMenu';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+
+// Files as a source for the Photo / Video background (09/12): the picker is a native module added with that build;
+// an older build does not have it, so the menu entry only shows where the module exists
+const hasFiles = !!requireOptionalNativeModule('ExpoDocumentPicker');
+import { Image } from 'react-native';
 
 const PAD = 16;
 
@@ -47,9 +58,10 @@ function useThrottle<T>(fn: (v: T) => void, ms = 120) {
 function GlassTile({ id, selected, size, onPress }: { id: ThemePresetId | 'system'; selected: boolean; size: number; onPress: (e: GestureResponderEvent) => void }) {
   const { theme } = useTheme();
   const t = useT();
-  const face = (p: Palette) => (
+  const face = (p: Palette, art?: ThemePresetId) => (
     <>
-      <View style={{ position: 'absolute', right: '12%', top: '12%', width: '26%', aspectRatio: 1, borderRadius: 99, backgroundColor: p.accent }} />
+      {/* 07/12: no accent dot any more (the button colour is picked below the tiles); a small drawing of the theme */}
+      {art && <ThemeArt id={art} size={size} />}
       <View style={{ position: 'absolute', left: '18%', right: '18%', bottom: '16%', height: '24%', borderRadius: 99, backgroundColor: p.glass, borderWidth: 1, borderColor: p.border }} />
     </>
   );
@@ -73,18 +85,35 @@ function GlassTile({ id, selected, size, onPress }: { id: ThemePresetId | 'syste
           </>
         ) : id === 'cover' ? (
           <View style={{ flex: 1, backgroundColor: PRESETS.cover.bg }}>
-            <View style={{ position: 'absolute', left: '14%', top: '16%', flexDirection: 'row', gap: 3 }}>
-              {['#E2574C', '#F2B134', '#3E8EDE'].map((c) => (
-                <View key={c} style={{ width: size * 0.14, height: size * 0.14, borderRadius: 99, backgroundColor: c }} />
-              ))}
-            </View>
-            {face(PRESETS.cover)}
+            {face(PRESETS.cover, 'cover')}
           </View>
         ) : (
-          <View style={{ flex: 1, backgroundColor: PRESETS[id].bg }}>{face(PRESETS[id])}</View>
+          <View style={{ flex: 1, backgroundColor: PRESETS[id].bg }}>{face(PRESETS[id], id)}</View>
         )}
       </View>
       <Text numberOfLines={1} style={{ color: theme.colors.text, fontSize: 12, fontWeight: '800', marginTop: 6 }}>{t(`preset.${id}`)}</Text>
+    </Tap>
+  );
+}
+
+// Photo / Video tiles (09/12): your own picture or clip as the app's background sits among the themes, not in a
+// separate row further down. The photo tile shows the picture in use.
+function MediaTile({ kind, selected, size, uri, busy, onPress }: { kind: 'image' | 'video'; selected: boolean; size: number; uri?: string; busy: boolean; onPress: () => void }) {
+  const { theme } = useTheme();
+  const t = useT();
+  const label = t(kind === 'image' ? 'studio.tilePhoto' : 'studio.tileVideo');
+  return (
+    <Tap kind="button" radius={14} onPress={onPress} style={{ width: size, alignItems: 'center' }} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={label}>
+      <View
+        style={[
+          { width: size, height: size, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, backgroundColor: '#16161C', alignItems: 'center', justifyContent: 'center' },
+          selected && { outlineWidth: 3, outlineColor: theme.colors.text, outlineOffset: 2 },
+        ]}
+      >
+        {selected && kind === 'image' && !!uri && <Image source={{ uri }} resizeMode="cover" style={[StyleSheet.absoluteFill, { opacity: 0.7 }]} />}
+        {busy ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name={kind === 'image' ? 'image-outline' : 'videocam-outline'} size={Math.round(size * 0.34)} color="#FFFFFF" />}
+      </View>
+      <Text numberOfLines={1} style={{ color: theme.colors.text, fontSize: 12, fontWeight: '800', marginTop: 6 }}>{label}</Text>
     </Tap>
   );
 }
@@ -94,7 +123,7 @@ function GlassTile({ id, selected, size, onPress }: { id: ThemePresetId | 'syste
 const NEON_COLORS = ['', '#7EF0FF', '#FF5FD2', '#B78CFF', '#6CFF9E', '#FFD15C', '#FF8A3D', '#FF4D6D'];
 
 export function ThemeStudioScreen() {
-  const { theme, setBackground, setGlassBlur, setGlassMaterial, setGlassLens, setGlassRim, setGlassCards, setGlassCardLook, setButtonShape, setGlassNeon, setAmbient, setMeteorLevel, setSmokeTone, setSmokeSpeed } = useTheme();
+  const { theme, setDotDark, setMaterial, setAccent, setBackground, setGlassBlur, setGlassMaterial, setGlassLens, setGlassRim, setGlassCards, setGlassCardLook, setButtonShape, setGlassNeon, setAmbient, setMeteorLevel, setSmokeTone, setSmokeSpeed } = useTheme();
   const { changePreset } = useThemeTransition();
   const scheme = useColorScheme();
   const t = useT();
@@ -103,6 +132,7 @@ export function ThemeStudioScreen() {
   const { pop } = useNav();
   const goBack = useAnimatedBack() ?? pop;
   const [picking, setPicking] = useState<BackgroundType | null>(null);
+  const [mediaMenu, setMediaMenu] = useState<'image' | 'video' | null>(null); // the Photo / Video tile's source menu
   const { text, textSecondary, accent, border } = theme.colors;
   const bg = theme.background;
   const hasMedia = bg.type !== 'preset' && !!bg.uri;
@@ -117,16 +147,28 @@ export function ThemeStudioScreen() {
   const tile = Math.floor((Math.min(width, 520) - PAD * 2 - 10 * 3) / 4); // 4 tiles a row, same as the Pop side
 
   // Chọn ảnh / GIF / video làm nền: chép vào thư mục của app, xoá file nền cũ
-  const pickBg = async (kind: 'image' | 'video') => {
+  const pickBg = async (kind: 'image' | 'video', source: 'library' | 'camera' | 'files' = 'library') => {
     try {
       setPicking(kind);
       const ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: [kind === 'image' ? 'images' : 'videos'],
+      // iOS: the source menu has to be gone before the system picker opens
+      await new Promise((ok) => setTimeout(ok, 350));
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) return Alert.alert(t('profile.takePhoto'), t('profile.cameraDenied'));
+      }
+      const options = {
+        mediaTypes: [kind === 'image' ? 'images' : 'videos'] as ('images' | 'videos')[],
         quality: 1, // giữ nguyên chất lượng (và giữ GIF chuyển động)
         allowsEditing: false,
         videoMaxDuration: 120,
-      });
+      };
+      const res =
+        source === 'files'
+          ? await (require('expo-document-picker') as typeof import('expo-document-picker')).getDocumentAsync({ type: kind === 'image' ? 'image/*' : 'video/*', copyToCacheDirectory: true, multiple: false })
+          : source === 'camera'
+            ? await ImagePicker.launchCameraAsync(options)
+            : await ImagePicker.launchImageLibraryAsync(options);
       if (res.canceled || !res.assets?.[0]) return;
       const uri = await copyIntoApp(res.assets[0].uri, 'background', kind);
       const old = bg.uri;
@@ -159,6 +201,24 @@ export function ThemeStudioScreen() {
 
         {theme.style === 'pop' ? (
           <PopPane />
+        ) : theme.style === 'dot' ? (
+          // Dot has its own light / dark and nothing else to pick: no background, no glass, one red accent
+          <View style={{ marginTop: 18 }}>
+            <Row title="Dark" hint="Dot keeps its own light or dark look, apart from the Default themes" right={<Toggle value={theme.dot.dark} onChange={setDotDark} />} />
+          </View>
+        ) : theme.style === 'material' ? (
+          // Material is its own theme too: light or dark, and one colour the whole palette grows from
+          <View style={{ marginTop: 18 }}>
+            <Row title="Dark" hint="Material keeps its own light or dark look" right={<Toggle value={theme.material.dark} onChange={(dark) => setMaterial({ dark })} />} />
+            <Text style={[styles.section, { color: text, marginTop: 28 }]}>{t('studio.accent')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
+              {ACCENT_IDS.map((id) => (
+                <Tap key={id} kind="button" radius={22} haptic="select" onPress={() => setMaterial({ accent: id })} accessibilityRole="radio" accessibilityState={{ selected: theme.material.accent === id }} accessibilityLabel={t(`studio.accent.${id}`)} style={[styles.accentDot, { borderColor: theme.material.accent === id ? text : 'transparent' }]}>
+                  <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: ACCENTS[id].dark.accent, borderWidth: StyleSheet.hairlineWidth, borderColor: border }} />
+                </Tap>
+              ))}
+            </View>
+          </View>
         ) : (
         <>
         {/* Themes: compact tiles like the Pop side (28/11). First tile = follow the phone (Dark / Light) */}
@@ -167,20 +227,56 @@ export function ThemeStudioScreen() {
           <GlassTile
             id="system"
             size={tile}
-            selected={theme.followSystem}
-            onPress={(e) => changePreset(systemPreset(scheme), { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, true)}
+            selected={!hasMedia && theme.followSystem}
+            onPress={(e) => {
+              if (hasMedia) setBackground({ type: 'preset' });
+              changePreset(systemPreset(scheme), { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, true);
+            }}
           />
           {PRESET_ORDER.map((id) => (
             <GlassTile
               key={id}
               id={id}
               size={tile}
-              selected={!theme.followSystem && theme.preset === id}
-              onPress={(e) => changePreset(id, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })}
+              selected={!hasMedia && !theme.followSystem && theme.preset === id}
+              onPress={(e) => {
+                if (hasMedia) setBackground({ type: 'preset' }); // a colour theme takes the place of your photo / video
+                changePreset(id, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
+              }}
             />
           ))}
+          <MediaTile kind="image" size={tile} selected={hasMedia && bg.type === 'image'} uri={bg.uri} busy={picking === 'image'} onPress={() => setMediaMenu('image')} />
+          <MediaTile kind="video" size={tile} selected={hasMedia && bg.type === 'video'} uri={bg.uri} busy={picking === 'video'} onPress={() => setMediaMenu('video')} />
         </View>
         {theme.preset === 'cover' && <Text style={{ color: textSecondary, fontSize: 12, marginTop: 10 }}>{t('studio.coverHint')}</Text>}
+
+        {/* Button colour (07/12): one row of dots under the themes; green until the user picks another */}
+        {!themeUsesCover(theme) && (
+          <>
+            <Text style={[styles.section, { color: text, marginTop: 28 }]}>{t('studio.accent')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
+              {ACCENT_IDS.map((id) => {
+                const on = theme.accent === id;
+                const c = ACCENTS[id][isLightBg(theme.colors.bg) ? 'light' : 'dark'].accent;
+                return (
+                  <Tap
+                    key={id}
+                    kind="button"
+                    radius={22}
+                    haptic="select"
+                    onPress={() => setAccent(id)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={t(`studio.accent.${id}`)}
+                    style={[styles.accentDot, { borderColor: on ? text : 'transparent' }]}
+                  >
+                    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c, borderWidth: StyleSheet.hairlineWidth, borderColor: border }} />
+                  </Tap>
+                );
+              })}
+            </View>
+          </>
+        )}
 
         {/* Look: background effect, glass type, glass blur — rows like the Pop side */}
         <Group label={t('studio.popLook')} color={GROUP_COLORS.yellow} style={{ marginTop: 34 }}>
@@ -287,7 +383,8 @@ export function ThemeStudioScreen() {
               )}
             </>
           )}
-          {theme.glass.material !== 'neon' && !(theme.glass.material === 'liquid' && hasLiquidGlass) && (
+          {/* 07/12: shown in Liquid (iOS) too (it is the cards' refraction there); Neon has no refraction */}
+          {theme.glass.material !== 'neon' && (
             <Row title={t('studio.lens')} hint={t('studio.lens.hint')} right={<Toggle value={theme.glass.lens !== false} onChange={setGlassLens} />} />
           )}
           <Row
@@ -338,30 +435,11 @@ export function ThemeStudioScreen() {
           </View>
         </Group>
 
-        {/* Background: the theme's own, or your photo / GIF / video */}
+        {/* Background (09/12): choosing a photo / video moved up among the themes; what stays here are its adjustments */}
+        {hasMedia && (
         <Group label={t('studio.background')} color={GROUP_COLORS.sky}>
-          <Row
-            first
-            title={t('studio.background')}
-            hint={t('studio.bgHint')}
-            right={
-              picking ? (
-                <ActivityIndicator color={text} />
-              ) : (
-                <Seg
-                  options={['preset', 'image', 'video'] as const}
-                  value={hasMedia ? (bg.type as 'image' | 'video') : 'preset'}
-                  onSelect={(v) => (v === 'preset' ? setBackground({ type: 'preset' }) : pickBg(v))}
-                  labels={{ preset: t('studio.bgPreset'), image: t('studio.bgImage'), video: t('studio.bgVideo') }}
-                />
-              )
-            }
-          />
           {hasMedia && (
-            <Row title={t('studio.bgChange')} onPress={() => pickBg(bg.type as 'image' | 'video')} right={<Ionicons name="images-outline" size={18} color={textSecondary} />} />
-          )}
-          {hasMedia && (
-            <View style={[styles.block, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: border }]}>
+            <View style={[styles.block]}>
               <View style={[styles.sliderHead, { marginTop: 0 }]}>
                 <Text style={[styles.label, { color: text }]}>{t('studio.dim')}</Text>
                 <Text style={{ color: textSecondary, fontSize: 13 }}>{Math.round((bg.dim / 0.8) * 100)}%</Text>
@@ -370,9 +448,21 @@ export function ThemeStudioScreen() {
             </View>
           )}
         </Group>
+        )}
         </>
         )}
       </ScrollView>
+      <CenterMenu
+        visible={!!mediaMenu}
+        title={t(mediaMenu === 'video' ? 'studio.tileVideo' : 'studio.tilePhoto')}
+        sub={t('profile.addFrom')}
+        onClose={() => setMediaMenu(null)}
+        items={[
+          { icon: 'camera-outline', label: t(mediaMenu === 'video' ? 'studio.recordVideo' : 'profile.takePhoto'), run: () => mediaMenu && pickBg(mediaMenu, 'camera') },
+          { icon: 'images-outline', label: t('profile.fromPhotos'), run: () => mediaMenu && pickBg(mediaMenu, 'library') },
+          ...(hasFiles ? [{ icon: 'folder-outline' as const, label: t('studio.fromFiles'), run: () => mediaMenu && pickBg(mediaMenu, 'files') }] : []),
+        ]}
+      />
     </View>
   );
 }
@@ -382,6 +472,7 @@ const styles = StyleSheet.create({
   circle: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '800' },
   section: { fontSize: 18, fontWeight: '800', marginTop: 26, marginBottom: 6 },
+  accentDot: { width: 42, height: 42, borderRadius: 21, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   systemBadge: {
     position: 'absolute', left: '50%', top: '42%', marginLeft: -14, width: 28, height: 28, borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center',
@@ -420,7 +511,7 @@ function KindSwitch() {
   const t = useT();
   const pop = theme.style === 'pop';
   const { accent, onAccent, text, textSecondary, border } = theme.colors;
-  const item = (kind: 'glass' | 'pop', label: string) => {
+  const item = (kind: 'glass' | 'pop' | 'dot' | 'material', label: string) => {
     const on = theme.style === kind;
     return (
       <Tap
@@ -430,7 +521,7 @@ function KindSwitch() {
         key={kind}
         onPress={() => setStyle(kind)}
         style={[
-          { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 12, borderCurve: 'continuous' },
+          { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderCurve: 'continuous' },
           on && { backgroundColor: accent },
           on && pop && { borderWidth: 2, borderColor: border },
         ]}
@@ -441,10 +532,12 @@ function KindSwitch() {
   };
   return (
     <>
-      <View style={[{ flexDirection: 'row', gap: 5, padding: 5, marginTop: 18, borderRadius: 16, borderCurve: 'continuous' }, glassShadow(0.8, theme.colors.glassTint !== 'dark')]}>
-        <GlassFill radius={16} solid={0.5} slab />
+      <View style={[{ flexDirection: 'row', gap: 4, padding: 4, marginTop: 18, borderRadius: 16, borderCurve: 'continuous' }]}>
+        <FrostFill radius={16} />
         {item('glass', t('studio.kind.default'))}
         {item('pop', t('studio.kind.pop'))}
+        {item('dot', 'Dot')}
+        {item('material', 'Material')}
       </View>
       <Text style={{ color: textSecondary, fontSize: 13, marginTop: 8, marginHorizontal: 2, lineHeight: 18 }}>
         {t(pop ? 'studio.kindHint.pop' : 'studio.kindHint.default')}

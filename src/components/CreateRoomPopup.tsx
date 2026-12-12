@@ -1,10 +1,12 @@
 // Create a music room (04/12): bottom sheet with name, private / public, the room code (made for you, not editable),
 // and the playlists to play (pick one or more). Opens from the Library; Create → the room page.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
+import { AText, Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import Animated, { FadeIn, FadeInDown, useReducedMotion, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
+import { popIn } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { useT } from '../i18n';
 import { useNav } from '../nav/Nav';
@@ -17,7 +19,7 @@ import { canCopy, copyText, FloatPopup, PopButton, PopCard, PopInput, PopupHeade
 import { squareRadius } from './Glass';
 
 // Liked Songs first, then the playlists made on this phone
-function myPlaylists(): RoomPlaylist[] {
+export function myPlaylists(): RoomPlaylist[] {
   const out: RoomPlaylist[] = [];
   try {
     const liked = getLikedTracks();
@@ -90,7 +92,7 @@ export function CreateRoomPopup({ onClose }: { onClose: () => void }) {
           <PopupHeader title={t('room.createTitle')} onClose={close} />
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: 16 }}>
             {label(t('room.name'))}
-            <PopInput value={name} onChangeText={setName} maxLength={40} returnKeyType="done" />
+            <PopInput value={name} onChangeText={setName} maxLength={30} returnKeyType="done" />
 
             {label(t('room.privacy'))}
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -117,9 +119,9 @@ export function CreateRoomPopup({ onClose }: { onClose: () => void }) {
                 }}
               />
             </View>
-            <Animated.Text key={privacy} entering={FadeIn.duration(reduced ? 80 : 160)} style={{ color: textSecondary, fontSize: 12.5, lineHeight: 17, marginTop: 8 }}>
+            <AText key={privacy} entering={FadeIn.duration(reduced ? 80 : 160)} style={{ color: textSecondary, fontSize: 12.5, lineHeight: 17, marginTop: 8 }}>
               {t(privacy === 'public' ? 'room.hint.public' : 'room.hint.private')}
-            </Animated.Text>
+            </AText>
 
             {label(t('room.code'))}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -141,9 +143,9 @@ export function CreateRoomPopup({ onClose }: { onClose: () => void }) {
                 {codeFailed && !code ? (
                   <Text style={{ color: textSecondary, fontSize: 22, fontWeight: '900', letterSpacing: 5 }}>----</Text>
                 ) : code ? (
-                  <Animated.Text entering={FadeIn.duration(reduced ? 80 : 220)} style={{ color: text, fontSize: 22, fontWeight: '900', letterSpacing: 5 }}>
+                  <AText entering={FadeIn.duration(reduced ? 80 : 220)} style={{ color: text, fontSize: 22, fontWeight: '900', letterSpacing: 5 }}>
                     {code}
-                  </Animated.Text>
+                  </AText>
                 ) : (
                   <ActivityIndicator color={textSecondary} />
                 )}
@@ -172,7 +174,7 @@ export function CreateRoomPopup({ onClose }: { onClose: () => void }) {
               list.map((p, i) => {
                 const on = picked.includes(p.id);
                 return (
-                  <Animated.View key={p.id} entering={i < 12 ? FadeInDown.delay(reduced ? 0 : i * 30).duration(reduced ? 80 : 220) : undefined} style={{ marginBottom: 9 }}>
+                  <Animated.View key={p.id} entering={i < 12 ? FadeInDown.delay(reduced ? 0 : i * 30).duration(reduced ? 80 : 220) : undefined} style={{ marginBottom: 8 }}>
                     <PopCard radius={16} onPress={() => toggle(p.id)} fill={on ? POP_ACCENTS.yellow : undefined} innerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8 }}>
                       <View style={{ width: 42, height: 42, borderRadius: 10, overflow: 'hidden', backgroundColor: 'rgba(127,127,127,0.3)', borderWidth: pop ? 2 : 0, borderColor: popMode.ink, alignItems: 'center', justifyContent: 'center' }}>
                         {p.thumb ? <Image source={{ uri: p.thumb }} style={{ width: '100%', height: '100%' }} /> : <Ionicons name={p.id === 'liked' ? 'heart' : 'musical-notes'} size={20} color={textSecondary} />}
@@ -196,7 +198,7 @@ export function CreateRoomPopup({ onClose }: { onClose: () => void }) {
                         }}
                       >
                         {on && (
-                          <Animated.View entering={ZoomIn.duration(reduced ? 60 : 160)}>
+                          <Animated.View entering={reduced ? FadeIn.duration(60) : popIn}>
                             <Ionicons name="checkmark" size={17} color={pop ? '#FFFFFF' : theme.colors.onAccent} />
                           </Animated.View>
                         )}

@@ -2,7 +2,7 @@
   "expo": {
     "name": "LYNE",
     "slug": "lyne",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -272,9 +272,29 @@
           "organization": "zyx-sg",
           "project": "react-native"
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "LYNE needs camera access to scan friend QR codes and take profile photos.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 200,
+          "backgroundColor": "#089AFC",
+          "dark": {
+            "image": "./assets/icon.png",
+            "backgroundColor": "#0B0B0F"
+          }
+        }
       ]
     ],
-    "runtimeVersion": "1.3.0",
+    "runtimeVersion": "1.4.0",
     "updates": {
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
