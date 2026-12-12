@@ -3,7 +3,6 @@ import { Alert, FlatList, ScrollView, Share, StyleSheet, Text, View } from 'reac
 import { resetVinylFlags, setVinylFlag, useVinylFlags, VINYL_FLAGS } from '../debug/vinylFlags';
 import { isStableBuild } from '../data/channel';
 import { GlassLab } from '../debug/GlassLab';
-import { blackBoxSnapshot } from '../data/blackbox';
 import * as Sentry from '@sentry/react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -180,8 +179,8 @@ export function LogScreen({ day = null }: { day?: string | null }) {
             kind="button"
             radius={14}
             onPress={() => {
-              blackBoxSnapshot('test', 'manual test from the Log screen');
-              Alert.alert('Black box', 'Log snapshot sent to Sentry.');
+              void copyDay(dayOf(Date.now()));
+              Alert.alert('LYNE log', 'Choose where to share today’s log.');
             }}
             style={{ flex: 1, minHeight: 44, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: textSecondary, alignItems: 'center', justifyContent: 'center' }}
           >
