@@ -8,7 +8,7 @@ import { StatsScreen } from './src/screens/StatsScreen';
 import { HomeEditScreen } from './src/screens/HomeEditScreen';
 import { AppleDock } from './src/components/AppleDock';
 import { AppleDockLand } from './src/components/AppleDockLand';
-import { ZyxDock } from './src/components/ZyxDock';
+import { LyneDock } from './src/components/LyneDock';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { ActivityIndicator, Animated, AppState, BackHandler, Linking, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { pageForLink } from './src/data/shareLink';
@@ -488,17 +488,17 @@ function Root() {
         <BackdropBlur />
         <OfflineBanner />
         {/* Dock Apple Music có mini player riêng (viên thuốc) → không dựng bong bóng mini player */}
-        {!(theme.dock.mode === 'apple' || theme.dock.mode === 'zyx') && <MiniPlayer hidden={tab === 'player' || playerUp} onOpen={() => setTab('player')} />}
+        {!(theme.dock.mode === 'apple' || theme.dock.mode === 'lyne') && <MiniPlayer hidden={tab === 'player' || playerUp} onOpen={() => setTab('player')} />}
           {/* Dock: kiểu Apple Music hoặc dạng thanh (kéo đổi chỗ được) — Cài đặt → Kiểu dock */}
           {theme.dock.mode === 'apple' && !landscape ? (
             <AppleDock active={tab} onChange={go} onOpenPlayer={() => setTab('player')} hidden={tab === 'player' || playerUp} />
           ) : theme.dock.mode === 'apple' ? (
             // xoay ngang: dock dọc bên phải, nút tìm kiếm góc dưới phải, mini player viên thuốc giữa đáy
             <AppleDockLand active={tab} onChange={go} onOpenPlayer={() => setTab('player')} hidden={tab === 'player' || playerUp} />
-          ) : theme.dock.mode === 'zyx' && !landscape ? (
-            <ZyxDock active={tab} onChange={go} onOpenPlayer={() => setTab('player')} hidden={tab === 'player' || playerUp} />
-          ) : theme.dock.mode === 'zyx' ? (
-            // xoay ngang: cùng bố cục với Apple Music, góc vuông vức của ZYX
+          ) : theme.dock.mode === 'lyne' && !landscape ? (
+            <LyneDock active={tab} onChange={go} onOpenPlayer={() => setTab('player')} hidden={tab === 'player' || playerUp} />
+          ) : theme.dock.mode === 'lyne' ? (
+            // xoay ngang: cùng bố cục với Apple Music, góc vuông vức của LYNE
             <AppleDockLand square active={tab} onChange={go} onOpenPlayer={() => setTab('player')} hidden={tab === 'player' || playerUp} />
           ) : (
             <FloatingDock active={tab} onChange={go} hidden={tab === 'player'} />
@@ -515,7 +515,7 @@ function Root() {
 
 // Vùng nội dung (tab + các trang mở chồng). Màn hình ngang: chừa tai thỏ bên trái và chỗ của dock dọc bên phải,
 
-// zyx:// links (shared playlists, 05/12): open the page they point to, when the app starts from a link and while it runs
+// lyne:// links (shared playlists, 05/12): open the page they point to, when the app starts from a link and while it runs
 function DeepLinks() {
   const { push } = useNav();
   const pushRef = React.useRef(push);
@@ -636,7 +636,7 @@ function Boot({ children }: { children: React.ReactNode }) {
   if (!ready) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.background.color, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: theme.colors.text, fontSize: 44, fontWeight: '900', letterSpacing: 6 }}>ZYX</Text>
+        <Text style={{ color: theme.colors.text, fontSize: 44, fontWeight: '900', letterSpacing: 6 }}>LYNE</Text>
         <ActivityIndicator color={theme.colors.textSecondary} style={{ marginTop: 18 }} />
       </View>
     );
@@ -663,7 +663,7 @@ export default function App() {
               <Boot>
                 {/* Tự kiểm tra và tải bản cập nhật (không cần cài lại app) */}
                 <AppUpdater />
-                {/* Chưa đăng nhập: màn đăng nhập (Khách / Tài khoản ZYX / Google) */}
+                {/* Chưa đăng nhập: màn đăng nhập (Khách / Tài khoản LYNE / Google) */}
                 <AuthGate>
                   <ThemeTransition>
                     <Root />
