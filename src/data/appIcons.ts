@@ -13,7 +13,7 @@ import { log } from './applog';
 // `labelKey` is only used by the default entry, so it still follows the app language.
 export type AppIcon = { id: string | null; label: string; labelKey?: StringKey; preview: ImageSourcePropType };
 export const APP_ICONS: AppIcon[] = [
-  { id: null, label: 'Default', labelKey: 'appIcon.default', preview: require('../../assets/app-icons/lyne-default.png') },
+  { id: null, label: 'Default', labelKey: 'appIcon.default', preview: require('../../assets/app-icons/previews/default.png') },
   { id: 'Aurora', label: 'Aurora', preview: require('../../assets/app-icons/lyne-aurora.png') },
   { id: 'Berry', label: 'Berry', preview: require('../../assets/app-icons/lyne-berry.png') },
   { id: 'Coral', label: 'Coral', preview: require('../../assets/app-icons/lyne-coral.png') },
