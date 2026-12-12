@@ -1,4 +1,4 @@
-# ZYX feel pass (05/12/2026)
+# LYNE feel pass (05/12/2026)
 
 Goal: every touch in the app answers the way the dock does — at once, soft, springy, on the UI thread.
 Target devices: iPhone, and Android from the high end down to recent mid-range (no tuning for old Android).
@@ -27,7 +27,7 @@ Work through this list top to bottom. Tick an item only after it was checked on 
 - [x] Batch 4 — Log, Log overview, Stats, Settings, Theme Studio, Admin, Auth, App icon, Import, app lock, onboarding;
       remove `PressScale.tsx` and `pressLook` once unused (Sonnet)
 - [ ] Left on `Pressable` for Opus (not converted in batches 1-4): MiniPlayer bubble (drag + press), Vinyl player buttons (`useBounce`), Now Playing Pop buttons and `CtlBtn`, lyrics lines (long list), ticket post body and react button, PostCard attachment card, PostComposer Pop tab, Collection Pop side boxes, ThemeStudio swatch, app lock, onboarding kit, full-screen backdrops, Home `trendingBlock` (needs `ref` on Tap)
-- [ ] Docks (Apple dock portrait + landscape, ZYX dock, floating dock) — already spring; Opus review only
+- [ ] Docks (Apple dock portrait + landscape, LYNE dock, floating dock) — already spring; Opus review only
 
 ## 2. Gestures (move to the UI thread)
 
