@@ -1,7 +1,8 @@
 // Sound sheet (headset button of the player): 8D switch, stepped speed slider, sleep timer and log tiles.
 // The sheet body is its own component: it reads the fx / sleep state with hooks, the ActionSheet itself does not redraw.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Share, Text, View } from 'react-native';
+import { Share, View } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import { useT } from '../i18n';
 import { FxSpeed, fxLogText, setFxMode, setFxSpeed, useFxMode, useFxSpeed } from '../player/fxEngine';
@@ -10,18 +11,18 @@ import { type SheetColors, useActionSheet } from './ActionSheet';
 import { DetentSlider } from './DetentSlider';
 import { liveSleepTimer, sleepLeftMinutes, useSleepTimerSheet } from './sleepTimerSheet';
 import { Tap } from './Tap';
+import { openAudioMode } from './AudioModeSheet';
 
 // Slowed + reverb is hidden from the slider (not removed): a saved one still plays, and shows at the first stop
 const STOPS: FxSpeed[] = ['slowed', 'normal', 'spedUp', 'nightcore'];
 
+// Since the redesign (07/12) the headset button opens Audio mode as tiles (AudioModeSheet.tsx). The old sheet body
+// below stays for now, unused, until the new one has been tried on phones.
 export function useSoundSheet() {
-  const { openCustom } = useActionSheet();
-  const t = useT();
-  return useCallback(
-    () => openCustom({ title: t('fx.title'), subtitle: t('fx.hint'), icon: 'headset-outline' }, (o) => <SoundSheetBody {...o} />),
-    [openCustom, t]
-  );
+  return useCallback(() => openAudioMode(), []);
 }
+void SoundSheetBody;
+void useActionSheet;
 
 function Label({ icon, text, colors }: { icon: React.ComponentProps<typeof Ionicons>['name']; text: string; colors: SheetColors }) {
   return (
@@ -47,10 +48,10 @@ function SoundSheetBody({ close, colors }: { close: () => void; dark: boolean; c
   const segment = (on: boolean, label: string, run: () => void) => (
     <Tap
       kind="button"
-      radius={10}
+      radius={12}
       haptic="select"
       onPress={run}
-      style={{ flex: 1, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.accent : 'transparent' }}
+      style={{ flex: 1, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.accent : 'transparent' }}
     >
       <Text style={{ color: on ? colors.onAccent : colors.text, fontSize: 14, fontWeight: '700' }}>{label}</Text>
     </Tap>

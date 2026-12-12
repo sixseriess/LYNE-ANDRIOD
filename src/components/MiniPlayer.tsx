@@ -1,5 +1,6 @@
 import React, { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArtSlab, glassShadow, solidShadow } from './Glass';
+import { skinMode } from '../theme/skin';
 import { Animated, Easing, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -167,7 +168,7 @@ export function MiniPlayer({ hidden, onOpen }: { hidden: boolean; onOpen: () => 
   }, [theme.miniPlayer.merged, hidden]);
 
   if (theme.miniPlayer.merged) return null;
-  if (theme.dock.mode === 'apple' || theme.dock.mode === 'lyne') return null; // dock Apple Music có mini player riêng (viên thuốc; xoay ngang thì nằm giữa đáy — AppleDockLand)
+  if (theme.dock.mode === 'apple' || theme.dock.mode === 'zyx') return null; // dock Apple Music có mini player riêng (viên thuốc; xoay ngang thì nằm giữa đáy — AppleDockLand)
   // Lúc player đang mở: bong bóng vẫn nằm đó (ẩn đi), không gỡ ra. Đóng player thì chỉ việc hiện lại — ảnh bìa, viền kính
   // đã vẽ sẵn. Trước đây gỡ ra rồi dựng lại nên ảnh hiện trước, viền kính hiện sau một nhịp (thấy "giật" lúc đóng)
 
@@ -187,6 +188,7 @@ export function MiniPlayer({ hidden, onOpen }: { hidden: boolean; onOpen: () => 
             style={[
               { width: S, height: S, borderRadius: bubbleRadius, borderCurve: 'continuous' },
               solidShadow(1.15, theme.colors.glassTint !== 'dark'),
+              skinMode.id ? { boxShadow: skinMode.look.floatShadow || undefined } : null,
               d.liftStyle,
             ]}
           >

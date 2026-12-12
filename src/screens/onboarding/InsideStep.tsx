@@ -1,7 +1,8 @@
 // Welcome 2/3: "What's inside" — stacked colour bands (masterclass categories style). One band is open at a time
 // and plays a tiny live demo; tapping another one slides it open while the open one closes.
 import React, { useEffect, useState } from 'react';
-import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/T';
 import Animated, { FadeInDown, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { hapticTick } from '../../components/haptics';
 import { CONDENSED_FONT } from '../../theme/fonts';
@@ -98,7 +99,7 @@ function PeopleDemo({ live }: { live: boolean }) {
     const id = setInterval(() => {
       setLikes((x) => x + 1);
       s.value = 1.35;
-      s.value = withSpring(1, { duration: 400, dampingRatio: 0.45 });
+      s.value = withSpring(1, { duration: 360, dampingRatio: 0.7 });
     }, 1200);
     return () => clearInterval(id);
   }, [live, s]);
@@ -189,8 +190,8 @@ const styles = StyleSheet.create({
   line: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, borderWidth: 2, borderColor: 'transparent' },
   lineOn: { backgroundColor: OB.acc, borderColor: OB.ink, transform: [{ rotate: '-1deg' }] },
   lineText: { fontSize: 17, fontWeight: '900', color: OB.ink },
-  qRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: OB.paper, borderWidth: 2, borderColor: OB.ink, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 5 },
-  qArt: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, borderColor: OB.ink },
+  qRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: OB.paper, borderWidth: 2, borderColor: OB.ink, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
+  qArt: { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: OB.ink },
   qText: { fontSize: 13, fontWeight: '700', color: OB.ink },
   bar: { flex: 1, height: '100%', backgroundColor: OB.ink, borderTopLeftRadius: 6, borderTopRightRadius: 6, transformOrigin: 'bottom' },
   post: { backgroundColor: OB.paper, borderWidth: 2, borderColor: OB.ink, borderRadius: 14, padding: 10 },

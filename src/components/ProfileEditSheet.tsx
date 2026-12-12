@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './T';
+import { BlurView } from './kit/Blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
-import { GlassFill } from './Glass';
+import { FrostFill } from './kit/FrostFill';
+import { popupFill } from './kit/popupFill';
 import { useT } from '../i18n';
 import { Tap } from './Tap';
 
@@ -55,7 +57,7 @@ export function ProfileEditSheet({
       show.setValue(0);
       Animated.spring(show, { toValue: 1, friction: 7, tension: 70, overshootClamping: true, useNativeDriver: USE_NATIVE }).start();
     } else if (mounted) {
-      Animated.timing(show, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: USE_NATIVE }).start(({ finished }) => {
+      Animated.timing(show, { toValue: 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: USE_NATIVE }).start(({ finished }) => {
         if (finished) setMounted(false);
       });
     }
@@ -73,7 +75,7 @@ export function ProfileEditSheet({
   const translateY = show.interpolate({ inputRange: [0, 1], outputRange: [420, 0] });
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal supportedOrientations={['portrait', 'landscape']} visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       {/* Nền mờ nhẹ, bấm ra ngoài để đóng */}
       <Animated.View style={[StyleSheet.absoluteFill, { opacity: show }]}>
         <BlurView intensity={25} tint={glassTint} style={StyleSheet.absoluteFill} />
@@ -87,12 +89,12 @@ export function ProfileEditSheet({
             { marginBottom: Math.max(insets.bottom, 12) + 4, transform: [{ translateY }] },
           ]}
         >
-          <GlassFill radius={24} solid={0.85} slab lens={false} />
+          <FrostFill radius={24} wash={0.75} />
           <Text style={[styles.title, { color: text }]}>{t('profile.edit')}</Text>
 
           <View style={styles.row}>
             {/* Tên */}
-            <View style={[styles.box, { flex: 1.25, borderColor: border, backgroundColor: skeleton }]}>
+            <View style={[styles.box, { flex: 1.25, borderColor: border, backgroundColor: popupFill(glassTint !== 'dark') }]}>
               <TextInput
                 value={nameV}
                 onChangeText={(v) => setNameV(v.slice(0, NAME_MAX))}
@@ -105,7 +107,7 @@ export function ProfileEditSheet({
             </View>
 
             {/* Hashtag: dấu # xám cố định sát trái, người dùng gõ phần còn lại */}
-            <View style={[styles.box, { flex: 1, borderColor: border, backgroundColor: skeleton, flexDirection: 'row', alignItems: 'center' }]}>
+            <View style={[styles.box, { flex: 1, borderColor: border, backgroundColor: popupFill(glassTint !== 'dark'), flexDirection: 'row', alignItems: 'center' }]}>
               <Text style={[styles.hash, { color: textSecondary }]}>#</Text>
               <TextInput
                 value={tagV}

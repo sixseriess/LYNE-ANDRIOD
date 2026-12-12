@@ -36,6 +36,7 @@ export interface Room {
   // at = when positionMs was true, on THIS phone's clock (converted from the server clock)
   nowPlaying?: { track: Track; positionMs: number; at: number; paused: boolean; playlistId: string };
   createdAt: number;
+  coverUrl?: string; // background picked by the host (019_room_cover.sql); empty = the playing song's cover
 }
 export interface RoomMember {
   userId: string;
@@ -81,6 +82,7 @@ function toRoom(r: any): Room {
         ? { track: np.track, positionMs: Number(np.positionMs) || 0, at: Number(np.at) - clockOffset, paused: !!np.paused, playlistId: np.playlistId ?? '' }
         : undefined,
     createdAt: Date.parse(r.created_at) || Date.now(),
+    coverUrl: r.cover_url ?? undefined,
   };
 }
 const toMessage = (m: any): RoomMessage => ({
@@ -344,7 +346,7 @@ async function uploadTracks(roomId: string, lists: { id: string; tracks: Track[]
   }
 }
 
-// Errors (Error.message): not_found, too_many_attempts, full, not_signed_in
+// Errors (Error.message): not_found, too_many_attempts, full, hosting (you host a live room), not_signed_in
 export async function joinRoomByCode(code: string): Promise<Room> {
   const { data, error } = await sb().rpc('join_room', { p_code: code });
   if (error) throw error;
@@ -471,6 +473,27 @@ export async function hostControl(_roomId: string, action: 'play' | 'pause' | 'n
 export async function publishNowPlaying(roomId: string, np: { track: Track; positionMs: number; paused: boolean; playlistId: string }) {
   const { error } = await sb().rpc('room_set_playing', { p_room: roomId, p_np: { ...np, track: slimTrack(np.track) } });
   if (error) log('ui', `phòng nhạc: không cập nhật được bài đang phát: ${error.message}`);
+}
+
+// The room's background (07/12): a song / playlist cover (already a web link) or a photo from the phone, which is
+// uploaded to the profiles bucket in the host's own folder first. null = back to the playing song's cover.
+export async function setRoomCover(roomId: string, uri: string | null): Promise<string | null> {
+  let url = uri ?? '';
+  if (url && !url.startsWith('https://')) {
+    const acc = currentAccount();
+    if (!acc) throw new Error('not signed in');
+    const { File } = require('expo-file-system') as typeof import('expo-file-system');
+    const ext = (url.split('?')[0].split('.').pop() || 'jpg').toLowerCase() === 'png' ? 'png' : 'jpg';
+    const path = `${acc.id}/room-${Date.now()}.${ext}`;
+    const body = await new File(url).arrayBuffer();
+    const up = await sb().storage.from('profiles').upload(path, body, { contentType: ext === 'png' ? 'image/png' : 'image/jpeg', upsert: true });
+    if (up.error) throw up.error;
+    url = sb().storage.from('profiles').getPublicUrl(path).data.publicUrl;
+  }
+  const { error } = await sb().rpc('set_room_cover', { p_room: roomId, p_url: url });
+  if (error) throw error;
+  log('ui', `phòng nhạc: đổi ảnh nền (${uri ? (uri.startsWith('https://') ? 'bìa' : 'ảnh từ máy') : 'bìa bài đang phát'})`);
+  return url || null;
 }
 
 export async function endLive(roomId: string): Promise<void> {

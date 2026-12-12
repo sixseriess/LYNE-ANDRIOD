@@ -1,7 +1,8 @@
-// Home header as a bento grid (04/12): greeting card, Support / stats / edit row, and the three tab tiles
+// Home header as a bento grid (04/12): greeting card, Donate / stats / edit row, and the three tab tiles
 // (For You / Community / Music rooms). Everything is Pop (PopCard / PopButton), cells sized with flex only.
 import React, { useEffect } from 'react';
-import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -15,7 +16,7 @@ import { FeedIcon, ForYouIcon, RoomIcon } from './LyneIcons';
 
 export type HomeTabId = 'forYou' | 'community' | 'rooms';
 
-// Row 3 of the bento, lined up under row 2: Music rooms is wide like Support (its label is long), For You and Community
+// Row 3 of the bento, lined up under row 2: Music rooms is wide like Donate (its label is long), For You and Community
 // are icon-only squares like stats / edit (Tyson 04/12)
 const TABS: { id: HomeTabId; flex: number; showLabel: boolean; key: 'home.tab.forYou' | 'home.tab.community' | 'home.tab.rooms' }[] = [
   { id: 'rooms', flex: 2, showLabel: true, key: 'home.tab.rooms' },
@@ -81,22 +82,25 @@ export function HomeTabTiles({ value, onChange, compact, height = 56, gap = 12 }
   );
 }
 
-export function HomeBento({
+// memo (08/12 log): a Home tab switch drew it again each time (~25–38 ms) though none of its props changed
+export const HomeBento = React.memo(function HomeBento({
   greeting,
   landscape,
   showTabs,
   tab,
   onTab,
-  onSupport,
+  onDonate,
   onLayout,
   fontStyle,
+  noGreeting,
 }: {
+  noGreeting?: boolean; // 07/12: the greeting is gone; only Donate stays, on the left of the top row
   greeting: string;
   landscape: boolean;
   showTabs?: boolean; // the old tab tiles (unused since the HomeSwitcher, 06/12)
   tab?: HomeTabId;
   onTab?: (v: HomeTabId) => void;
-  onSupport: () => void;
+  onDonate: () => void;
   onLayout?: (e: LayoutChangeEvent) => void;
   fontStyle?: any;
 }) {
@@ -110,9 +114,15 @@ export function HomeBento({
   const second = name ? `${name} · ${date}` : date;
   const lift = !popMode.on && theme.colors.glassTint === 'dark'; // dark glass themes only: a light theme would get a muddy halo
   const iconColor = (fill?: boolean) => (popMode.on && fill ? '#111111' : theme.colors.text);
+  if (noGreeting) {
+    return (
+      // 07/12 (later): Donate left Home (Support LYNE is in Settings); the row is only the slot of the floating bar
+      <View onLayout={onLayout} style={{ height: 52 }} />
+    );
+  }
   return (
     <View onLayout={onLayout} style={{ gap }}>
-      {/* Greeting on the background, no card; Support is a small help pill on the same row (Tyson 06/12). Stats and
+      {/* Greeting on the background, no card; Donate is a small money pill on the same row (Tyson 06/12). Stats and
           Edit Home moved to Settings; Live / Song / Feed is the floating HomeSwitcher (HomeScreen). Glass themes: a soft
           text shadow keeps the greeting readable over photos, video and starry skies; Pop stays flat */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: landscape ? 2 : 6, paddingBottom: 2 }}>
@@ -124,12 +134,12 @@ export function HomeBento({
             {second}
           </Text>
         </View>
-        <PopButton height={44} fill={POP_ACCENTS.coral} accessibilityLabel={t('settings.support')} onPress={onSupport} style={{ width: 68 }} icon={<Ionicons name="help-circle-outline" size={22} color={iconColor(true)} />} />
+        <PopButton height={44} fill={POP_ACCENTS.coral} accessibilityLabel={t('donate.button')} onPress={onDonate} style={{ width: 68 }} icon={<Ionicons name="cash-outline" size={22} color={iconColor(true)} />} />
       </View>
       {showTabs && tab && onTab && <HomeTabTiles value={tab} onChange={onTab} height={rowH} gap={gap} />}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   lift: { textShadowColor: 'rgba(0,0,0,0.35)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },

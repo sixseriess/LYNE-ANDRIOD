@@ -1,25 +1,27 @@
 // Dock kiểu Apple Music lúc xoay NGANG (Tyson chốt 20/11):
 //  - dock đứng dọc sát cạnh phải: một viên thuốc kính dọc chứa các tab (trừ Tìm kiếm), vệt chọn trượt lên / xuống
-//  - nút Tìm kiếm tròn tách riêng ở góc dưới bên phải, ngay dưới dock
-//  - mini player dạng viên thuốc cỡ vừa nằm chính giữa phía dưới màn hình; chạm = player nở ra từ chính viên đó
+//  - 10/12 (Tyson): one column on the right, top to bottom: Search as its own round tile, the tab column, then the
+//    mini player as a round bubble (just the cover) where Search used to be; tap it = the full player grows from it.
+//    Nothing floats along the bottom any more, so pages keep the whole height sideways
 //  - mở player: dock + nút tìm kiếm trượt ra mép phải, viên mini player mờ đi (giống bản dọc)
 // Không có kính lúp và không thu nhỏ khi cuộn như bản dọc
-// Dock LYNE lúc ngang dùng chung bố cục này (Tyson 21/11), chỉ đổi sang góc bo vuông vức của LYNE (`square`)
+// Dock ZYX lúc ngang dùng chung bố cục này (Tyson 21/11), chỉ đổi sang góc bo vuông vức của ZYX (`square`)
 import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
+import { useT } from '../i18n';
+import { Tap } from './Tap';
 import { TabId } from '../theme/types';
 import { requestSearchFocus } from '../screens/searchFocus';
 import { DockGlyph } from './DockIcons';
 import { GlassFill, glassShadow, hasLiquidGlass } from './Glass';
 import { SmartImage } from './Cover';
 import { usePlayerPick, ViewRef } from '../player/PlayerProvider';
-import { PlayPauseGlyph, SkipGlyph } from './PlayerIcons';
 import { playerOrigin, playerProgress, prewarmPlayer } from './PlayerTransition';
 import { AM, amBottom, Cell } from './AppleDock';
-import { DOCK_THICKNESS } from './layout';
+import { LAND_COL, landDockStrip } from './layout';
 import { hapticTick } from './haptics';
 import { ZX } from './LyneDock';
 
@@ -27,30 +29,37 @@ type Tab = Exclude<TabId, 'player'>;
 const SNAP = { stiffness: 420, damping: 32, mass: 1 };
 const SQUISH = { stiffness: 600, damping: 28, mass: 1 };
 // bề ngang cột dock: gần bằng dải bên phải đã chừa cho dock (DOCK_THICKNESS 80). Bản đầu 62 → nhìn nhỏ, lệch với viên mini player (ảnh 20/11)
-const COL = DOCK_THICKNESS - 4;
-const ICON = 33; // icon tab (bản đầu 28)
-const PAD = 5; // khe trong viên kính quanh các ô
-const GAP = 12; // khe dock ↔ nút tìm kiếm
-const MINI_W = 340; // bề ngang viên mini player (vừa phải, không kéo dài hết màn)
+const COL = LAND_COL; // 10/12: 64 (was 76, too big sideways)
+const ICON = 28; // tab icon (10/12: 33 was too big)
+const PAD = 4; // khe trong viên kính quanh các ô
+const GAP = 10; // gap between Search, the tabs and the mini bubble
 
 export function AppleDockLand({ active, onChange, onOpenPlayer, hidden, square }: { active: TabId; onChange: (t: TabId) => void; onOpenPlayer: () => void; hidden: boolean; square?: boolean }) {
   const { theme } = useTheme();
+  const t = useT();
   const light = theme.colors.glassTint !== 'dark';
   // Rim light only with real Liquid Glass (iOS 26+), which draws its own edge light; self-drawn glass has none (27/11: setting removed)
   const noRim = !hasLiquidGlass;
   const insets = useSafeAreaInsets();
-  const { width: W } = useWindowDimensions();
+  const { height: H } = useWindowDimensions();
   const reduced = useReducedMotion();
   const labels = theme.dock.labels;
   const bottom = amBottom(insets.bottom);
   // nằm giữa dải bên phải mà vùng nội dung đã chừa cho dock (ContentArea trong App.tsx)
-  const right = insets.right + theme.dock.style.margin + (DOCK_THICKNESS - COL) / 2;
+  const right = insets.right + theme.dock.style.margin + (landDockStrip(theme.dock.mode) - COL) / 2;
 
   const items = theme.dock.items.filter((i): i is Tab => i !== 'player');
   const tabs: Tab[] = items.filter((i) => i !== 'search');
   const hasSearch = items.includes('search');
-  const cellH = labels ? 74 : 68;
+  const { track } = usePlayerPick('track');
+  // the column holds Search (top), the tabs, and the mini bubble (bottom): squeeze the tab cells if it would not fit
+  const room = H - insets.top - 8 - bottom - (hasSearch ? COL + GAP : 0) - (track ? COL + GAP : 0) - PAD * 2;
+  const cellH = Math.max(48, Math.min(labels ? 62 : 56, Math.floor(room / Math.max(1, tabs.length))));
   const colH = tabs.length * cellH + PAD * 2;
+  // 10/12: the whole stack (Search, tabs, mini bubble) sits in the vertical middle of the screen, not on the bottom edge
+  const stackH = (hasSearch ? COL + GAP : 0) + colH + (track ? GAP + COL : 0);
+  const base = Math.max(bottom, Math.round((H - stackH) / 2));
+  const colBottom = base + (track ? COL + GAP : 0);
   const idx = tabs.indexOf(active as Tab);
 
   // ---- vệt chọn trượt dọc
@@ -68,6 +77,8 @@ export function AppleDockLand({ active, onChange, onOpenPlayer, hidden, square }
     transform: [{ translateX: interpolate(pp.value, [0, 1], [0, sink]) }],
   }));
   const miniOut = useAnimatedStyle(() => ({ opacity: interpolate(pp.value, [0, 0.22], [1, 0], 'clamp') }));
+  // the bubble slides out with the column too, so the player grows from where it was and the column leaves as one
+
 
   // ---- nhấn: phản hồi ngay lúc chạm
   const miniPress = useSharedValue(1);
@@ -82,61 +93,53 @@ export function AppleDockLand({ active, onChange, onOpenPlayer, hidden, square }
   const miniStyle = useAnimatedStyle(() => ({ transform: [{ scale: miniPress.value }] }));
   const searchStyle = useAnimatedStyle(() => ({ transform: [{ scale: searchPress.value }] }));
 
-  // ---- mini player: player nở ra từ cả viên thuốc, ảnh bìa bay riêng (giống bản dọc)
-  const { track, isPlaying, togglePlay, next } = usePlayerPick('track', 'isPlaying', 'togglePlay', 'next');
+  // ---- mini bubble: the player grows from the whole bubble, the cover flies on its own (like the upright pill)
+  const { isPlaying } = usePlayerPick('isPlaying');
   const artRef = useRef<ViewRef>(null);
   const pillRef = useRef<ViewRef>(null);
   const openFromMini = () => {
     artRef.current?.measureInWindow((ax, ay, aw, ah) => {
       pillRef.current?.measureInWindow((x, y, w, h) => {
-        if (w > 0 && aw > 0) playerOrigin.current = { x, y, w, h, r: h / 2, art: { x: ax, y: ay, w: aw, h: ah, r: 9 } };
-        else if (aw > 0) playerOrigin.current = { x: ax, y: ay, w: aw, h: ah, r: 9 };
+        if (w > 0 && aw > 0) playerOrigin.current = { x, y, w, h, r: colR, art: { x: ax, y: ay, w: aw, h: ah, r: artR } };
+        else if (aw > 0) playerOrigin.current = { x: ax, y: ay, w: aw, h: ah, r: artR };
         onOpenPlayer();
       });
     });
   };
-  const miniW = Math.min(MINI_W, W * 0.42);
-  // góc bo: Apple = viên thuốc / tròn; LYNE = góc vuông vức (ZX.R của dock LYNE dọc)
+  // góc bo: Apple = viên thuốc / tròn; ZYX = góc vuông vức (ZX.R của dock ZYX dọc)
   const colR = square ? ZX.R : COL / 2;
-  const miniR = square ? ZX.R - 6 : AM.MH / 2;
+  const ART = COL - 10;
+  const artR = square ? ZX.R - 6 : ART / 2;
   const pillR = square ? ZX.R - PAD : 999;
 
   return (
     <View pointerEvents={hidden ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
-      {/* mini player: viên thuốc giữa đáy màn hình */}
+      {/* mini player: a round bubble at the bottom of the column, just the cover (dimmed a little while paused) */}
       {track && (
         <Animated.View
           ref={pillRef}
-          style={[styles.abs, { left: (W - miniW) / 2, bottom, width: miniW, height: AM.MH, borderRadius: miniR, borderCurve: 'continuous' }, glassShadow(1, light), miniStyle, miniOut]}
+          style={[styles.abs, { right, bottom: base, width: COL, height: COL, borderRadius: colR, borderCurve: 'continuous' }, glassShadow(1, light), barsOut, miniStyle, miniOut]}
         >
-          <GlassFill radius={miniR} solid={0.5} slab dock chrome noRim={noRim} />
-          <Pressable testID="mini-pill" onPress={openFromMini} {...squish(miniPress, 1.03, prewarmPlayer)} style={styles.miniRow}>
-            <View ref={artRef} collapsable={false} style={[styles.miniArt, { backgroundColor: track.color }]}>
-              {track.thumb ? <SmartImage url={track.thumb} size={96} style={StyleSheet.absoluteFill} /> : null}
+          <GlassFill radius={colR} solid={0.5} slab dock chrome noRim={noRim} />
+          <Pressable
+            testID="mini-pill"
+            onPress={openFromMini}
+            {...squish(miniPress, 1.08, prewarmPlayer)}
+            accessibilityLabel={`${track.title}, ${track.artist}`}
+            style={[StyleSheet.absoluteFill, styles.center]}
+          >
+            <View ref={artRef} collapsable={false} style={{ width: ART, height: ART, borderRadius: artR, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: track.color, opacity: isPlaying ? 1 : 0.6 }}>
+              {track.thumb ? <SmartImage url={track.thumb} size={160} style={StyleSheet.absoluteFill} /> : null}
             </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: theme.colors.text, fontSize: 15, fontWeight: '600' }}>
-                {track.title}
-              </Text>
-              <Text numberOfLines={1} style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 1 }}>
-                {track.artist}
-              </Text>
-            </View>
-            <Pressable onPress={togglePlay} hitSlop={6} style={styles.miniBtn}>
-              <PlayPauseGlyph playing={isPlaying} size={22} color={theme.colors.text} />
-            </Pressable>
-            <Pressable onPress={next} hitSlop={6} style={styles.miniBtn}>
-              <SkipGlyph dir="forward" size={26} color={theme.colors.text} />
-            </Pressable>
           </Pressable>
         </Animated.View>
       )}
 
-      {/* dock dọc bên phải, đứng ngay trên nút tìm kiếm */}
+      {/* the tab column, standing on the mini bubble (or on the bottom edge when nothing is playing) */}
       <Animated.View
         style={[
           styles.abs,
-          { right, bottom: bottom + (hasSearch ? COL + GAP : 0), width: COL, height: colH, borderRadius: colR, borderCurve: 'continuous' },
+          { right, bottom: colBottom, width: COL, height: colH, borderRadius: colR, borderCurve: 'continuous' },
           glassShadow(1, light),
           barsOut,
         ]}
@@ -162,21 +165,22 @@ export function AppleDockLand({ active, onChange, onOpenPlayer, hidden, square }
         </View>
       </Animated.View>
 
-      {/* nút tìm kiếm tròn: góc dưới bên phải */}
+      {/* Search: its own round tile on top of the column */}
       {hasSearch && (
-        <Animated.View style={[styles.abs, { right, bottom, width: COL, height: COL, borderRadius: colR, borderCurve: 'continuous' }, glassShadow(1, light), barsOut]}>
+        <Animated.View style={[styles.abs, { right, bottom: colBottom + colH + GAP, width: COL, height: COL, borderRadius: colR, borderCurve: 'continuous' }, glassShadow(1, light), barsOut]}>
           <Animated.View style={[StyleSheet.absoluteFill, searchStyle]}>
             <GlassFill radius={colR} solid={0.5} slab dock chrome noRim={noRim} />
             <Pressable
               testID="dock-search"
               onPress={() => {
                 onChange('search');
-                requestSearchFocus();
+                // no keyboard on arrival (08/12): Search opens on its discover page; tap the field to type
+                void requestSearchFocus;
               }}
               {...squish(searchPress, 1.12)}
               style={[StyleSheet.absoluteFill, styles.center]}
             >
-              <DockGlyph id="search" size={32} color={active === 'search' ? theme.colors.accentText : theme.colors.text} />
+              <DockGlyph id="search" size={26} color={active === 'search' ? theme.colors.accentText : theme.colors.text} />
             </Pressable>
           </Animated.View>
         </Animated.View>
@@ -188,7 +192,4 @@ export function AppleDockLand({ active, onChange, onOpenPlayer, hidden, square }
 const styles = StyleSheet.create({
   abs: { position: 'absolute' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  miniRow: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, paddingRight: 6, gap: 10 },
-  miniArt: { width: 36, height: 36, borderRadius: 9, overflow: 'hidden' },
-  miniBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
 });

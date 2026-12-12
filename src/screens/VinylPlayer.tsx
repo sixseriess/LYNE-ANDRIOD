@@ -1,4 +1,4 @@
-// Player kiểu "Đĩa than" (Cài đặt → Kiểu player → Đĩa than), dựng theo trang thử "LYNE – Player Đĩa than":
+// Player kiểu "Đĩa than" (Cài đặt → Kiểu player → Đĩa than), dựng theo trang thử "ZYX – Player Đĩa than":
 //  - nền: gradient tách màu từ ảnh bìa (theme/coverGradient), loang trôi liên tục
 //  - đĩa than khổng lồ có tâm ở góc trên trái màn hình, chỉ thấy một phần tư; nhãn giữa đĩa = ảnh bìa bài hát
 //  - đang phát: nhãn xoay rất chậm (3 vòng/phút); dừng: trôi thêm một chút rồi đứng (có quán tính)
@@ -13,7 +13,8 @@
 // XOAY NGANG: đĩa lớn bên trái (thanh thời gian cong dọc rìa phải của đĩa), nửa phải là tên bài + lời + nút (LandPanel);
 // xoay máy thì đĩa trượt vào từ trái, nửa phải trượt vào từ phải
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Image as RNImage, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image as RNImage, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { Text } from '../components/T';
 import Animated, {
   cancelAnimation, Easing, makeMutable, withDelay, interpolate, interpolateColor, useAnimatedProps, useAnimatedReaction, useFrameCallback, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';

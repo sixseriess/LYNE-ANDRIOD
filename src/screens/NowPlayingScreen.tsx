@@ -1,7 +1,10 @@
+import { skinMode, skinPalette } from '../theme/skin';
+import { ACCENTS } from '../theme/accents';
 import { useRenderProbe } from '../components/JankMonitor';
 import React, { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { squareRadius } from '../components/Glass';
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { Text } from '../components/T';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -33,6 +36,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useScreenSize } from '../components/ScreenSize';
 import { crumb } from '../data/applog';
 import { VinylPlayer } from './VinylPlayer';
+import { HaloNowPlaying } from './HaloPlayer';
+import { IS_LAB } from '../data/variant';
 import { useVinylFlags } from '../debug/vinylFlags';
 
 // Kiểu khai báo của thư viện chưa khớp React 19, ép kiểu để dùng như component bình thường
@@ -45,6 +50,8 @@ const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.flo
 // pastel of the cover colour, so NowPlayingScreen switches these to dark ink there (or keeps light on dark covers)
 let FG = '#FFFFFF';
 let SOFT = 'rgba(255,255,255,0.65)';
+let LIGHT = false; // the player lies on a light surface (Pop on a pale cover, Dot / Material in their light theme): dark ink
+let SKL = false; // ... and that surface is a flat style's own light theme
 let POP = false; // Pop player: flat background, outlined art and buttons
 let POP_DARK = false; // Pop player on a dark cover colour
 const POP_INK_SHADOW = { off: 3, color: '#111111' }; // the 3px ink shadow of the small Pop player buttons
@@ -120,7 +127,7 @@ const TITLE_SCALE = 0.72; // tên bài khi bay lên đầu (cạnh ảnh nhỏ) 
 const PLAY = 66; // đường kính nút phát
 const REPEAT_SIZE = ICON;
 
-// Nút lời bài hát: ba vạch (vạch cuối ngắn) + nốt nhạc móc đơn bên phải (theo mẫu Tyson gửi; trang thử "LYNE – Icon lời & hàng chờ").
+// Nút lời bài hát: ba vạch (vạch cuối ngắn) + nốt nhạc móc đơn bên phải (theo mẫu Tyson gửi; trang thử "ZYX – Icon lời & hàng chờ").
 // Thân nốt + móc là MỘT nét liền (không ghép mảnh), đầu nốt tiếp xúc đúng mép thân
 const LYRICS_OPS: VectorOp[] = [
   { d: 'M2.5 5H12.5M2.5 8.6H12.5M2.5 12.2H8', stroke: 1.8, round: true },
@@ -136,8 +143,8 @@ function QueueIcon({ size = ICON, color = SOFT }: { size?: number; color?: strin
   if (!skia) return <Ionicons name="list" size={size} color={color} />;
   return <VectorIcon ops={QUEUE_OPS} size={size} color={color} />;
 }
-function LyricsIcon({ on }: { on: boolean }) {
-  const color = on ? ON : SOFT;
+function LyricsIcon({ on, color: forced }: { on: boolean; color?: string }) {
+  const color = forced ?? (on ? ON : SOFT);
   if (!skia) return <Ionicons name="chatbox-ellipses-outline" size={ICON} color={color} />;
   // Vẽ ra ảnh (không dùng khung Skia sống): khung Skia biến mất lúc player đang phóng to / thu nhỏ
   return <VectorIcon ops={LYRICS_OPS} size={ICON} color={color} />;
@@ -265,10 +272,44 @@ export function NowPlayingScreen({ onClose }: { onClose: () => void }) {
   const tint = useCoverTint();
   POP = theme.style === 'pop' && theme.player.look !== 'vinyl';
   POP_DARK = POP && (tint ? tint.pop.dark : theme.colors.glassTint === 'dark');
-  FG = POP && !POP_DARK ? '#111111' : '#FFFFFF';
-  SOFT = POP && !POP_DARK ? 'rgba(17,17,17,0.62)' : 'rgba(255,255,255,0.65)';
+  SKL = !POP && !!skinMode.id && !playerSkinDark(theme);
+  LIGHT = (POP && !POP_DARK) || SKL;
+  const sk = SKL ? playerSkin(theme) : null;
+  FG = sk ? sk.ink : POP && !POP_DARK ? '#111111' : '#FFFFFF';
+  SOFT = sk ? sk.soft : POP && !POP_DARK ? 'rgba(17,17,17,0.62)' : 'rgba(255,255,255,0.65)';
   if (theme.player.look === 'vinyl') return <VinylNowPlaying onClose={onClose} />;
+  // Halo (12/12) is an upright layout; sideways the classic player takes over
+  if (IS_LAB && theme.player.look === 'halo' && win.height > win.width)
+    return (
+      <HaloNowPlaying
+        onClose={onClose}
+        lyricsIcon={(c) => <LyricsIcon on={false} color={c} />}
+        queueIcon={(c) => <QueueIcon color={c} />}
+        shuffleIcon={(c) => <Ionicons name="shuffle" size={ICON} color={c} />}
+        repeatIcon={(mode, c) => <RepeatIcon mode={mode} color={c} />}
+      />
+    );
   return <ClassicNowPlaying onClose={onClose} />;
+}
+
+// The player's colours in the flat styles (11/12): the player lies on the palette's own background, so it follows the
+// style's light / dark switch like every other screen. The vinyl player keeps its dark stage.
+type PlayerTheme = { style: string; player: { look?: string }; dot: { dark: boolean }; material: { dark: boolean; accent: keyof typeof ACCENTS } };
+function playerSkinDark(theme: PlayerTheme) {
+  if (theme.player.look === 'vinyl') return true;
+  return theme.style === 'material' ? theme.material.dark : theme.style === 'dot' ? theme.dot.dark : true;
+}
+function playerSkin(theme: PlayerTheme) {
+  const dark = playerSkinDark(theme);
+  if (theme.style === 'material') {
+    const d = skinPalette('material', dark, ACCENTS[theme.material.accent].dark.accent);
+    return { bg: d.colors.bg, key: d.colors.accent, onKey: d.colors.onAccent, tonal: d.look.tonal, track: d.look.dn, ink: d.colors.text, soft: d.colors.textSecondary };
+  }
+  if (theme.style === 'dot' && !dark) {
+    const d = skinPalette('dot', false, '');
+    return { bg: d.colors.bg, key: d.colors.text, onKey: d.colors.bg, tonal: d.look.up, track: d.look.dn, ink: d.colors.text, soft: d.colors.textSecondary };
+  }
+  return { bg: '#0A0A0A', key: '#F2F2EE', onKey: '#0A0A0A', tonal: 'rgba(255,255,255,0.14)', track: 'rgba(255,255,255,0.22)', ink: '#FFFFFF', soft: 'rgba(255,255,255,0.65)' };
 }
 
 // Nút chọn chế độ âm thanh (dùng chung cho cả hai player): mở bảng âm thanh (SoundSheet)
@@ -399,7 +440,7 @@ function VinylNowPlaying({ onClose }: { onClose: () => void }) {
 
 function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
   const { theme } = useTheme();
-  ON = POP && !POP_DARK ? theme.colors.accentText : onColor(theme.colors.accent);
+  ON = SKL ? (theme.style === 'material' ? theme.colors.accent : theme.colors.accentText) : POP && !POP_DARK ? theme.colors.accentText : onColor(theme.colors.accent);
   const popTint = useCoverTint();
   const sheet = useActionSheet();
   // Đang mở hàng chờ / bảng thao tác: duỗi phẳng hai trang sách. Trang nghiêng 3D chồm ra phía trước nên iPhone vẽ nó
@@ -583,14 +624,14 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
 
 
   const LikeButton = (
-    <CtlBtn onPress={() => track.id !== 'none' && toggleLike(track.id)} style={[styles.roundBtn, POP && popRound(isLiked)]} pop={POP ? POP_INK_SHADOW : undefined}>
+    <CtlBtn onPress={() => track.id !== 'none' && toggleLike(track.id)} style={[styles.roundBtn, SKL && { backgroundColor: playerSkin(theme).tonal }, POP && popRound(isLiked)]} pop={POP ? POP_INK_SHADOW : undefined}>
       <LikePop on={isLiked} color={POP ? '#111111' : ON}>
         <Ionicons name={isLiked ? 'heart' : 'heart-outline'} size={20} color={POP ? '#111111' : isLiked ? ON : FG} />
       </LikePop>
     </CtlBtn>
   );
   const MoreButton = (
-    <CtlBtn onPress={() => track.id !== 'none' && songMenu(track, [sleep.menuEntry()])} style={[styles.roundBtn, POP && popRound(false)]} pop={POP ? POP_INK_SHADOW : undefined}>
+    <CtlBtn onPress={() => track.id !== 'none' && songMenu(track, [sleep.menuEntry()])} style={[styles.roundBtn, SKL && { backgroundColor: playerSkin(theme).tonal }, POP && popRound(false)]} pop={POP ? POP_INK_SHADOW : undefined}>
       <Ionicons name="ellipsis-horizontal" size={20} color={POP ? '#111111' : FG} />
     </CtlBtn>
   );
@@ -641,6 +682,9 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
   const Background = POP ? (
     // Pop: one flat colour — a pastel of the cover (dark grey for colourless covers). No blur, nothing moving
     <View style={[StyleSheet.absoluteFill, { backgroundColor: popTint?.pop.bg ?? theme.colors.bg }]} />
+  ) : skinMode.id ? (
+    // Dot / Material: the palette's own background, light or dark with the style's switch. No blurred cover behind
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: playerSkin(theme).bg }]} />
   ) : (
     <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', backgroundColor: track.color || '#222' }]}>
       {smallThumb && (
@@ -673,37 +717,47 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
 
   // Hàng điều khiển kiểu mới: trộn | ◀◀ | ▶ to (không vòng tròn) | ▶▶ | lặp.
   // Nút đang bật chỉ sáng lên màu nhấn của theme (không còn chấm bên dưới); lặp 1 bài có số 1. Bấm nút nào cũng nảy nhẹ
+  // Material: the transport is three solid shapes — a wide rounded block for play in the accent colour and two tonal
+  // circles for skip (the Material 3 media controls)
+  const MAT = skinMode.id === 'material' && !POP;
+  const ps = playerSkin(theme);
+  const matPlay = MAT ? { width: PLAY * 1.5, height: PLAY, borderRadius: 24, backgroundColor: ps.key } : null;
+  const matInk = ps.onKey;
+  // 11/12 (Tyson): all five are blocks. Skip buttons are rounded squares (they were circles), shuffle and repeat are
+  // smaller squares that fill with the accent while they are on
+  const matSkip = MAT ? { borderRadius: 20, backgroundColor: ps.tonal } : null;
+  const matSide = (on: boolean, k: number) => (MAT ? { width: 46 * k, height: 46 * k, borderRadius: 15 * k, backgroundColor: on ? ps.key : ps.tonal } : null);
   const controlRow = (k: number) => (
     <>
-      <CtlBtn onPress={toggleShuffle} style={[styles.sideBtn, POP && popToggle(shuffle)]} pop={POP ? POP_INK_SHADOW : undefined}>
-        <Ionicons name="shuffle" size={Math.round((POP ? 22 : 26) * k)} color={POP ? '#111111' : shuffle ? ON : FG} />
+      <CtlBtn onPress={toggleShuffle} style={[styles.sideBtn, POP && popToggle(shuffle), matSide(shuffle, k)]} pop={POP ? POP_INK_SHADOW : undefined}>
+        <Ionicons name="shuffle" size={Math.round((POP ? 22 : MAT ? 22 : 26) * k)} color={POP ? '#111111' : MAT ? (shuffle ? ps.onKey : ps.ink) : shuffle ? ON : FG} />
       </CtlBtn>
       <CtlBtn
         onPress={() => {
           swapDir = -1;
           prev();
         }}
-        style={[styles.skipSlot, { width: 52 * k }, POP && popSkip(k)]}
+        style={[styles.skipSlot, { width: 52 * k }, POP && popSkip(k), matSkip && { ...matSkip, width: 60 * k, height: 60 * k }]}
         pop={POP ? { off: 4, color: '#111111' } : undefined}
       >
-        <SkipGlyph dir="back" size={Math.round((POP ? 24 : 31) * k)} color={POP ? '#111111' : '#FFFFFF'} />
+        <SkipGlyph dir="back" size={Math.round((POP ? 24 : MAT ? 26 : 31) * k)} color={POP ? '#111111' : MAT ? ps.ink : FG} />
       </CtlBtn>
       <CtlBtn
         onPress={togglePlay}
-        style={[{ width: PLAY * k, height: PLAY * k, alignItems: 'center', justifyContent: 'center' }, POP && popPlay(k)]}
+        style={[{ width: PLAY * k, height: PLAY * k, alignItems: 'center', justifyContent: 'center' }, POP && popPlay(k), matPlay && { ...matPlay, width: PLAY * 1.5 * k, height: PLAY * k }]}
         pop={POP ? { off: 5, color: POP_DARK ? '#000000' : 'rgba(0,0,0,0.3)' } : undefined}
       >
         {loading ? (
-          <ActivityIndicator size="large" color={POP ? popPlayInk() : '#FFFFFF'} />
+          <ActivityIndicator size="large" color={POP ? popPlayInk() : MAT ? matInk : FG} />
         ) : (
-          <PlayPauseGlyph playing={isPlaying} size={Math.round((POP ? 32 : 38) * k)} color={POP ? popPlayInk() : '#FFFFFF'} />
+          <PlayPauseGlyph playing={isPlaying} size={Math.round((POP ? 32 : MAT ? 30 : 38) * k)} color={POP ? popPlayInk() : MAT ? matInk : FG} />
         )}
       </CtlBtn>
-      <CtlBtn onPress={next} style={[styles.skipSlot, { width: 52 * k }, POP && popSkip(k)]} pop={POP ? { off: 4, color: '#111111' } : undefined}>
-        <SkipGlyph dir="forward" size={Math.round((POP ? 24 : 31) * k)} color={POP ? '#111111' : '#FFFFFF'} />
+      <CtlBtn onPress={next} style={[styles.skipSlot, { width: 52 * k }, POP && popSkip(k), matSkip && { ...matSkip, width: 60 * k, height: 60 * k }]} pop={POP ? { off: 4, color: '#111111' } : undefined}>
+        <SkipGlyph dir="forward" size={Math.round((POP ? 24 : MAT ? 26 : 31) * k)} color={POP ? '#111111' : MAT ? ps.ink : FG} />
       </CtlBtn>
-      <CtlBtn onPress={cycleRepeat} style={[styles.sideBtn, POP && popToggle(repeat !== 'off')]} pop={POP ? POP_INK_SHADOW : undefined}>
-        <RepeatIcon mode={repeat} color={POP ? '#111111' : repeat !== 'off' ? ON : FG} />
+      <CtlBtn onPress={cycleRepeat} style={[styles.sideBtn, POP && popToggle(repeat !== 'off'), matSide(repeat !== 'off', k)]} pop={POP ? POP_INK_SHADOW : undefined}>
+        <RepeatIcon mode={repeat} color={POP ? '#111111' : MAT ? (repeat !== 'off' ? ps.onKey : ps.ink) : repeat !== 'off' ? ON : FG} />
       </CtlBtn>
     </>
   );
@@ -764,7 +818,7 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
       return (
         <View style={{ flex: 1 }}>
           {Background}
-          <StatusBar barStyle={POP && !POP_DARK ? 'dark-content' : 'light-content'} />
+          <StatusBar barStyle={LIGHT ? 'dark-content' : 'light-content'} />
           <View style={rowStyle}>
             <CloseZone><View style={{ justifyContent: 'center' }} >
               <TrackSwap id={track.id}>
@@ -803,11 +857,11 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
     const art = Math.max(120, Math.min(innerH - TILE_PAD * 2 - INFO_H, Math.round(win.width * 0.4) - TILE_PAD * 2));
     const tile = POP
       ? { borderRadius: 22, borderCurve: 'continuous' as const, borderWidth: 2.5, borderColor: '#111111', backgroundColor: POP_DARK ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.32)', boxShadow: '5px 5px 0px #111111' }
-      : { borderRadius: 24, borderCurve: 'continuous' as const, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.14)' };
+      : { borderRadius: 24, borderCurve: 'continuous' as const, backgroundColor: SKL ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.07)', borderWidth: StyleSheet.hairlineWidth, borderColor: SKL ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.14)' };
     return (
       <View style={{ flex: 1 }}>
         {Background}
-        <StatusBar barStyle={POP && !POP_DARK ? 'dark-content' : 'light-content'} />
+        <StatusBar barStyle={LIGHT ? 'dark-content' : 'light-content'} />
         <View style={[rowStyle, { paddingTop: top, gap: 12 }]}>
           <CloseZone><View style={[tile, { width: art + TILE_PAD * 2, padding: TILE_PAD, justifyContent: 'center' }]}>
             <TrackSwap id={track.id}>
@@ -827,7 +881,7 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
           {/* Clipping happens on an inner view: overflow hidden on the outlined tile itself breaks its border and shadow at the corners */}
           <View style={[tile, { flex: 1 }]}>
             <View style={{ flex: 1, borderRadius: tile.borderRadius - 2.5, overflow: 'hidden', paddingLeft: 24, paddingRight: 10 }}>
-              <LyricsView scale={0.72} status={lyr.status} lyrics={lyr.lyrics} onSeek={seekTo} ink={POP && !POP_DARK ? '#111111' : undefined} mark={POP && !POP_DARK ? '#D4F25A' : undefined} />
+              <LyricsView scale={0.72} status={lyr.status} lyrics={lyr.lyrics} onSeek={seekTo} ink={LIGHT ? FG : undefined} mark={POP && !POP_DARK ? '#D4F25A' : undefined} />
             </View>
           </View>
           <View style={[tile, { width: POP ? 84 : 76, paddingVertical: 10, alignItems: 'center', justifyContent: 'space-evenly' }]}>
@@ -851,10 +905,11 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
       <View style={{ marginTop: 18 }}>{Volume}</View>
       {/* Hàng dưới dựng y hệt khung của hàng điều khiển (cùng các ô rộng bằng nhau) nên nút lời nằm
           thẳng dưới nút lùi, nút hàng chờ thẳng dưới nút tới, đối xứng hai bên nút phát */}
-      <View style={[styles.spotRow, { marginTop: 14 }]}>
+      {/* Material: the row is one toolbar (a recessed pill), and the item that is on is the only filled one */}
+      <View style={[styles.spotRow, { marginTop: 14 }, MAT && { height: 56, borderRadius: 28, paddingHorizontal: 6, backgroundColor: ps.track }]}>
         <View style={styles.sideBtn} />
-        <Tap kind="button" radius={20} haptic="select" onPress={() => setShowLyrics((v) => !v)} hitSlop={10} style={styles.skipSlot}>
-          <LyricsIcon on={showLyrics} />
+        <Tap kind="button" radius={20} haptic="select" onPress={() => setShowLyrics((v) => !v)} hitSlop={10} style={[styles.skipSlot, MAT && showLyrics && { width: 60, height: 40, borderRadius: 20, backgroundColor: ps.key }]}>
+          <LyricsIcon on={showLyrics} color={MAT && showLyrics ? ps.onKey : undefined} />
         </Tap>
         {/* Chế độ âm thanh: giữa nút lời và nút hàng chờ, thẳng dưới nút phát */}
         <View style={{ width: PLAY, alignItems: 'center' }}>{FxButton}</View>
@@ -880,7 +935,7 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
       {Background}
       {/* Tối nhẹ cả màn hình khi xem lời để chữ trắng dễ đọc (phủ cả màn, không chỉ phần trên → không có đường kẻ ngang) */}
       {!POP && <RAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }, dimStyle]} />}
-      <StatusBar barStyle={POP && !POP_DARK ? 'dark-content' : 'light-content'} />
+      <StatusBar barStyle={LIGHT ? 'dark-content' : 'light-content'} />
       <View style={{ flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
         {/* Sân khấu: ảnh bìa, phần đầu, lời, tên bài */}
         <View
@@ -967,7 +1022,7 @@ function ClassicNowPlaying({ onClose }: { onClose: () => void }) {
               >
                 <View style={{ flex: 1, marginHorizontal: 30 }}>
                   {/* Lời có ngay từ lần vẽ đầu (đã tải thì lấy từ bộ nhớ), không phải chờ */}
-                  <LyricsView status={lyr.status} lyrics={lyr.lyrics} onSeek={seekTo} focus={lyricFocus} fade={false} ink={POP && !POP_DARK ? '#111111' : undefined} mark={POP && !POP_DARK ? '#D4F25A' : undefined} />
+                  <LyricsView status={lyr.status} lyrics={lyr.lyrics} onSeek={seekTo} focus={lyricFocus} fade={false} ink={LIGHT ? FG : undefined} mark={POP && !POP_DARK ? '#D4F25A' : undefined} />
                 </View>
               </MaskedView>
             </RAnimated.View>
@@ -1101,6 +1156,8 @@ const ProgressBar = React.memo(function ProgressBar({
 }: { duration: number; loading: boolean; failed: boolean; seekTo: (s: number) => void }) {
   const t = useT();
   const progress = useProgress();
+  const { theme } = useTheme();
+  const { isPlaying } = usePlayerPick('isPlaying');
   const [scrub, setScrub] = useState<number | null>(null); // 0..1 khi đang kéo
   const pct = duration > 0 ? Math.min(1, progress / duration) : 0;
   const elapsed = (scrub ?? pct) * duration;
@@ -1108,9 +1165,10 @@ const ProgressBar = React.memo(function ProgressBar({
     <View>
       <Slider
         value={pct}
+        moving={isPlaying && !loading}
         thickness={POP ? 10 : 6}
-        fill={POP ? FG : 'rgba(255,255,255,0.9)'}
-        track={POP ? (POP_DARK ? 'rgba(255,255,255,0.22)' : 'rgba(17,17,17,0.16)') : 'rgba(255,255,255,0.22)'}
+        fill={POP || SKL ? (skinMode.id === 'material' ? playerSkin(theme).key : FG) : skinMode.id === 'material' ? playerSkin(theme).key : 'rgba(255,255,255,0.9)'}
+        track={SKL ? playerSkin(theme).track : POP ? (POP_DARK ? 'rgba(255,255,255,0.22)' : 'rgba(17,17,17,0.16)') : skinMode.id === 'material' ? playerSkin(theme).track : 'rgba(255,255,255,0.22)'}
         onChange={setScrub}
         onCommit={(v) => {
           seekTo(v * duration);
@@ -1118,8 +1176,8 @@ const ProgressBar = React.memo(function ProgressBar({
         }}
       />
       <View style={styles.times}>
-        <Text style={[styles.time, POP && { color: SOFT, fontWeight: '800' }]}>{fmt(elapsed)}</Text>
-        <Text style={[styles.time, POP && { color: SOFT, fontWeight: '800' }, failed && { color: '#FF8A80' }]}>
+        <Text style={[styles.time, SKL && { color: SOFT }, POP && { color: SOFT, fontWeight: '800' }]}>{fmt(elapsed)}</Text>
+        <Text style={[styles.time, SKL && { color: SOFT }, POP && { color: SOFT, fontWeight: '800' }, failed && { color: '#FF8A80' }]}>
           {loading ? t('common.loading') : failed ? t('np.failed') : `-${fmt(duration - elapsed)}`}
         </Text>
       </View>
@@ -1143,8 +1201,8 @@ const VolumeBar = React.memo(function VolumeBar({ vertical = false }: { vertical
           value={vol}
           thickness={6}
           onChange={onVolume}
-          fill={POP ? FG : 'rgba(255,255,255,0.9)'}
-          track={POP && !POP_DARK ? 'rgba(17,17,17,0.16)' : 'rgba(255,255,255,0.22)'}
+          fill={POP || SKL ? FG : 'rgba(255,255,255,0.9)'}
+          track={LIGHT ? 'rgba(17,17,17,0.16)' : 'rgba(255,255,255,0.22)'}
         />
       </View>
       <Ionicons name="volume-high" size={18} color={SOFT} />

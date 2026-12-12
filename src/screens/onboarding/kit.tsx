@@ -1,14 +1,17 @@
 // Shared pieces for the welcome screens (27/11): Pop Lilac colours, poster headline, chunky buttons, a vinyl record.
 // The welcome screens always use this look, whatever theme the app is set to.
+import { EASE_IN_OUT } from '../../theme/motion';
+import { EASE_OUT } from '../../theme/motion';
 import React, { useEffect } from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
+import { Text } from '../../components/T';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { CONDENSED_FONT, DISPLAY_FONT } from '../../theme/fonts';
 
 export const OB = { bg: '#A98BF5', ink: '#111111', acc: '#D4F25A', paper: '#FFFFFF' };
-export const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
+export { EASE_OUT };
+export { EASE_IN_OUT };
 
 // Condensed caps headline. lineHeight below the font size, like the poster references
 export function Headline({ children, size, style }: { children: React.ReactNode; size: number; style?: StyleProp<TextStyle> }) {
@@ -72,7 +75,7 @@ export function Dots({ at, count = 3 }: { at: number; count?: number }) {
 }
 
 // Vinyl record. Grooves are rings; the light sheen stays still while the record turns (like a real one)
-export function Vinyl({ size, spin = 0, label = 'LYNE', labelColor = OB.acc, border = 2.5, style }: { size: number; spin?: number; label?: string; labelColor?: string; border?: number; style?: StyleProp<ViewStyle> }) {
+export function Vinyl({ size, spin = 0, label = 'ZYX', labelColor = OB.acc, border = 2.5, style }: { size: number; spin?: number; label?: string; labelColor?: string; border?: number; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const r = useSharedValue(0);
   useEffect(() => {
@@ -97,7 +100,7 @@ export function Vinyl({ size, spin = 0, label = 'LYNE', labelColor = OB.acc, bor
               {label}
             </Text>
           )}
-          <View style={{ position: 'absolute', width: Math.max(5, lab * 0.1), height: Math.max(5, lab * 0.1), borderRadius: 10, backgroundColor: OB.ink }} />
+          <View style={{ position: 'absolute', width: Math.max(5, lab * 0.1), height: Math.max(5, lab * 0.1), borderRadius: 12, backgroundColor: OB.ink }} />
         </View>
       </Animated.View>
       <LinearGradient

@@ -10,9 +10,12 @@ import { useTheme } from '../theme/ThemeProvider';
 import { POP_DARK, popMode, shapeMode } from '../theme/pop';
 import { Ionicons } from '@expo/vector-icons';
 import { SmartImage } from './Cover';
+import { skinMode } from '../theme/skin';
+import { SkinFill } from './kit/SkinFill';
 import { isLens, LENS, rimShadow, type GlassMaterial } from './glass/materials';
 import { useGlassBackdrop } from './glass/backdropContext';
 import { useLiquidEpoch } from './glass/liquidEpoch';
+import { useGlassA11y } from '../theme/a11y';
 // Skia only on iOS / Android (web has no refraction)
 const LensMod: typeof import('./glass/Lens') | null = Platform.OS === 'web' ? null : require('./glass/Lens');
 const Lens = LensMod?.Lens ?? null;
@@ -92,6 +95,8 @@ export function glassShadow(lift = 1, light = false) {
 // Shadow for things that are NOT drawn by GlassFill (cover art, avatars, coloured buttons): in Pop a hard offset
 // shadow on the view itself, otherwise the normal two-layer glass shadow
 export function solidShadow(lift = 1, light = false) {
+  // Dot / Material: the fill draws its own depth (SkinFill); a second shadow from the parent would double it
+  if (skinMode.id) return { borderCurve: 'circular' } as const;
   if (popMode.on) {
     // Theme Studio → Pop → Shadow (none / short / long) and Shadow colour (ink / accent); smaller things get a shorter shadow
     if (!popMode.offset) return { boxShadow: undefined } as const;
@@ -109,6 +114,13 @@ export function solidShadow(lift = 1, light = false) {
 
 // Góc bo liền mạch kiểu icon iPhone (squircle) cho mọi tấm kính
 export const SQUIRCLE = { borderCurve: 'continuous' as const };
+// The self-drawn glass itself has plain circular corners (09/12, "the glass edge is jagged / not one continuous line"):
+// its edge light is an inset box-shadow and its refraction is a Skia shape, and React Native draws both with circular
+// corners whatever borderCurve says (RCTBoxShadow builds its paths with RCTPathCreateWithRoundedRect) — while the view
+// that clipped them had iOS's "continuous" corners. The two curves differ by a fraction of a point round every corner,
+// so the hair-thin rim was shaved thinner and thicker along the bend and the bent picture showed past the tint.
+// With one curve for clip, rim, refraction and shadow, the rim is one even line.
+const EDGE = { borderCurve: 'circular' as const };
 
 // dark: luôn là kính tối (bảng mở từ trong player, chữ trắng) bất kể theme
 // noRim: tắt ánh sáng ở viền (vệt sáng mép trên, bóng tối mép dưới, viền bắt sáng) — tuỳ chọn của dock.
@@ -152,7 +164,7 @@ function PopPressFill({ press, radius, fill, ink }: { press: SharedValue<number>
   );
 }
 
-export function GlassFill({
+export function GlassFill({ sunk,
   radius = 0,
   solid = 0,
   dark: forceDark = false,
@@ -177,17 +189,21 @@ export function GlassFill({
   noRim?: boolean;
   material?: GlassMaterial;
   liquid?: boolean;
+  sunk?: boolean; // Dot / Material: a track or a field (pressed in)
 }) {
   const { theme } = useTheme();
   const noLens = useContext(NoLensCtx);
   const backdrop = useGlassBackdrop();
   const liquidEpoch = useLiquidEpoch(chrome);
+  const a11y = useGlassA11y();
   const glassRgb = forceDark ? '22,22,26' : theme.colors.glassRgb;
   const glassTint = forceDark ? 'dark' : theme.colors.glassTint;
   const g = useGlass();
   const material: GlassMaterial = forceMaterial ?? theme.glass.material ?? 'glow';
   const dark = glassTint === 'dark';
   const real = Platform.OS !== 'web';
+  // ---- Dot / Material: one solid surface (kit/SkinFill.tsx). The dock and mini player float, the rest is raised
+  if (skinMode.id && !forceMaterial) return <SkinFill radius={radius} kind={sunk ? 'dn' : dock ? 'float' : 'up'} dark={forceDark} />;
   // ---- Pop: a flat card with a thick ink outline (the hard shadow comes from glassShadow on the outer view).
   // Glass Lab passes an explicit material to compare glass types, so it keeps drawing glass
   if (theme.style === 'pop' && !forceMaterial) {
@@ -206,13 +222,28 @@ export function GlassFill({
       />
     );
   }
+  // ---- Reduce Transparency (iOS setting): no blur, no refraction, no see-through — a solid sheet in the theme's
+  // surface colour with a thin edge, so text on it always has the palette's full contrast. Increase Contrast keeps
+  // the glass but gets a clearer edge (below).
+  if (a11y.reduceTransparency) {
+    return (
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          SQUIRCLE,
+          { borderRadius: radius, backgroundColor: forceDark ? '#1A1A1E' : theme.colors.surface, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: dark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.22)' },
+        ]}
+      />
+    );
+  }
   // ---- Neon: gần như trong suốt (nhoè rất nhẹ + lớp tối mỏng), chỉ có viền phát sáng màu đèn (chọn trong Theme Studio).
   // Quầng sáng toả RA NGOÀI nên lớp viền nằm ngoài khung cắt (không overflow: hidden), còn lớp nhoè nằm trong khung cắt
   if (material === 'neon') {
     const col = theme.glass.neon || theme.colors.accent;
     return (
       <>
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius, overflow: 'hidden' }]}>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, EDGE, { borderRadius: radius, overflow: 'hidden' }]}>
           {real && <BlurView intensity={Math.round(10 + 30 * g.level)} tint="dark" style={StyleSheet.absoluteFill} />}
           <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(8,8,20,${(0.22 + 0.4 * g.level + solid * 0.1 + (Platform.OS === 'android' ? 0.15 : 0)).toFixed(2)})` }]} />
         </View>
@@ -220,7 +251,7 @@ export function GlassFill({
           pointerEvents="none"
           style={[
             StyleSheet.absoluteFill,
-            SQUIRCLE,
+            EDGE,
             { borderRadius: radius, borderWidth: 1.2, borderColor: col, boxShadow: `0px 0px 12px ${col}99, inset 0px 0px 9px ${col}40` },
           ]}
         />
@@ -241,15 +272,18 @@ export function GlassFill({
   if (material === 'liquid' && LG && real && (dock || theme.glass.cardsIos === true)) {
     const crop = theme.glass.rim === false ? 4 : 0;
     const tint = g.level > 0.02 || solid > 0 ? `rgba(${glassRgb},${(0.22 * g.level + solid * 0.08).toFixed(2)})` : undefined;
+    // 09/12 ("the dock's rim is jagged"): circular corners here too. On a capsule (dock, mini player) iOS's "continuous"
+    // corner is a visibly different curve from the round end the glass draws its bright rim along, so the clip shaved
+    // the rim off round both ends: a line along the straight edges that broke up on the curves
     return (
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius, overflow: crop ? 'hidden' : 'visible' }]}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, EDGE, { borderRadius: radius, overflow: crop ? 'hidden' : 'visible' }]}>
         <LG.GlassView
           key={liquidEpoch}
           pointerEvents="none"
           glassEffectStyle="clear"
           tintColor={tint}
           colorScheme={dark ? 'dark' : 'light'}
-          style={[{ position: 'absolute', left: -crop, top: -crop, right: -crop, bottom: -crop, borderRadius: radius + crop, overflow: 'hidden' }, SQUIRCLE]}
+          style={[{ position: 'absolute', left: -crop, top: -crop, right: -crop, bottom: -crop, borderRadius: radius + crop, overflow: 'hidden' }, EDGE]}
         />
       </View>
     );
@@ -258,20 +292,33 @@ export function GlassFill({
   // Liquid: cards (and everything when iOS glass is unavailable) use the look picked for cards
   const look = LENS[isLens(material) ? material : material === 'liquid' ? theme.glass.cardLook ?? 'ios' : 'glow'];
   const frost = look.frost + 6 * g.level;
-  const canLens = real && lens && !noLens && theme.glass.lens !== false && !!backdrop.image;
-  const img = canLens && LensMod?.lensAvailable() ? backdrop.blurred(frost) : null;
   const ios = Platform.OS === 'ios';
+  // ColorOS 17 on floating controls (dock, mini player, top bars and buttons), 09/12: these float over lists, and the
+  // refraction only knows the app background — the dock looked like a solid lid. On iOS they are see-through instead:
+  // the system's live blur of whatever is really behind (cheap there), kept light, under the same wash and soft rim.
+  // Android keeps the refracted background (its live blur is redrawn every frame).
+  const seeThrough = !!look.pillow && (dock || chrome) && ios && real;
+  const canLens = real && lens && !noLens && !seeThrough && theme.glass.lens !== false && !!backdrop.image;
+  const img = canLens && LensMod?.lensAvailable() ? backdrop.blurred(frost) : null;
+  // what the bent edge band reads near the rim: the same background a few points softer (Lens.tsx)
+  const softImg = img ? backdrop.blurred(frost + (look.pillow ? 6 : 5)) ?? img : null;
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius, overflow: 'hidden' }]}>
-      {img && Lens ? (
-        <Lens image={img} scale={backdrop.scale} radius={radius} look={look} />
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, EDGE, { borderRadius: radius, overflow: 'hidden' }]}>
+      {img && softImg && Lens ? (
+        <Lens image={img} soft={softImg} scale={backdrop.scale} radius={radius} look={look} floating={dock || chrome} />
       ) : (
-        real && <BlurView intensity={Math.round(Math.min(100, (ios ? 10 : 6) + frost * 7))} tint={dark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+        // 07/12: refraction switched off on Android (weak-phone mode) = clear glass with no live blur either (Android's
+        // blur re-renders every frame); iOS keeps its blur, which the system draws cheaply
+        real && !(theme.glass.lens === false && !ios) && <BlurView intensity={seeThrough ? Math.round(10 + 16 * g.level) : Math.round(Math.min(100, (ios ? 10 : 6) + frost * 7))} tint={dark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
       )}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: real ? (dark ? look.tintDark : look.tintLight) : theme.colors.surface }]} />
+      {/* ColorOS 17: the sheet is a touch lighter towards the bottom */}
+      {look.pillow && <LinearGradient colors={['rgba(255,255,255,0)', dark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.14)']} style={StyleSheet.absoluteFill} />}
       {/* solid: things that must stay readable over anything (dock, mini player, popups) get a little more of the theme colour */}
-      {solid > 0 && <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(${glassRgb},${(solid * (img ? 0.16 : 0.3) + (Platform.OS === 'android' && !img ? 0.15 : 0)).toFixed(2)})` }]} />}
-      {!!rimShadow(look.rim, dark) && <View style={[StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius, boxShadow: rimShadow(look.rim, dark) }]} />}
+      {solid > 0 && <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(${glassRgb},${(solid * (seeThrough ? 0.1 : img ? 0.16 : 0.3) + (Platform.OS === 'android' && !img ? 0.15 : 0)).toFixed(2)})` }]} />}
+      {!!rimShadow(look.rim, dark) && <View style={[StyleSheet.absoluteFill, EDGE, { borderRadius: radius, boxShadow: rimShadow(look.rim, dark) }]} />}
+      {/* Increase Contrast: a little more of the theme colour under the text and a clear edge */}
+      {a11y.moreContrast && <View style={[StyleSheet.absoluteFill, EDGE, { borderRadius: radius, backgroundColor: `rgba(${glassRgb},0.35)`, borderWidth: 1, borderColor: dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.4)' }]} />}
     </View>
   );
 }
@@ -288,6 +335,20 @@ export function ArtSlab({ track, size, radius }: { track: Track; size: number; r
   const masks = Platform.OS !== 'web';
   const round = [StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius }];
   const ring = (w: number) => <View style={[StyleSheet.absoluteFill, SQUIRCLE, { borderRadius: radius, borderWidth: w, borderColor: '#000' }]} />;
+  // Dot / Material: the cover as it is — no gloss, no refracting rim (flat styles draw no glass)
+  if (skinMode.id) {
+    return (
+      <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: track.color }}>
+        {track.thumb ? (
+          <SmartImage url={track.thumb} size={180} style={StyleSheet.absoluteFill} />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+            <Ionicons name="musical-notes" size={Math.round(size * 0.36)} color="rgba(255,255,255,0.85)" />
+          </View>
+        )}
+      </View>
+    );
+  }
   return (
     <View style={[{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: track.color }, SQUIRCLE]}>
       {track.thumb ? (

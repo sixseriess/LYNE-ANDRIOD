@@ -3,20 +3,19 @@ import { installAppLog, log, previousSession, setLogContext } from './src/data/a
 import { reportPreviousRun } from './src/data/blackbox';
 import { beginMotion, endMotion, JankMonitor, setPerfInfo, useRenderProbe, heapMB } from './src/components/JankMonitor';
 import { updateCoverTint } from './src/theme/coverTint';
-import { LogScreen } from './src/screens/LogScreen';
-import { StatsScreen } from './src/screens/StatsScreen';
 import { HomeEditScreen } from './src/screens/HomeEditScreen';
 import { AppleDock } from './src/components/AppleDock';
 import { AppleDockLand } from './src/components/AppleDockLand';
 import { LyneDock } from './src/components/LyneDock';
 import { OfflineBanner } from './src/components/OfflineBanner';
-import { ActivityIndicator, Animated, AppState, BackHandler, Linking, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, Image, Linking, Platform, StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import { Text } from './src/components/T';
 import { pageForLink } from './src/data/shareLink';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ScreenSizeProvider } from './src/components/ScreenSize';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DOCK_THICKNESS } from './src/components/layout';
+import { landDockStrip } from './src/components/layout';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 import { PlayerProvider, usePlayerPick } from './src/player/PlayerProvider';
 import { FloatingDock, useContentInsets } from './src/components/FloatingDock';
@@ -27,6 +26,12 @@ import { NowPlayingScreen } from './src/screens/NowPlayingScreen';
 import { ActionSheetProvider } from './src/components/ActionSheet';
 import { Freeze } from './src/components/Freeze';
 import { GenreScreen } from './src/screens/GenreScreen';
+import { SectionScreen } from './src/screens/SectionScreen';
+import { AudioModeHost } from './src/components/AudioModeSheet';
+import { QrSheetHost } from './src/components/QrSheet';
+import { AccountDrawer } from './src/components/AccountDrawer';
+import { QrScannerHost } from './src/components/QrScanner';
+import { PresenceReporter } from './src/components/PresenceReporter';
 import { TabId } from './src/theme/types';
 import { DropPreview } from './src/components/DropPreview';
 import { LibraryScreen } from './src/screens/LibraryScreen';
@@ -42,13 +47,21 @@ import { useSession } from './src/data/auth';
 import { PlayerTransition } from './src/components/PlayerTransition';
 import { BackdropBlur } from './src/components/BackdropBlur';
 import { NavProvider, Page, useNav, useNavStack } from './src/nav/Nav';
-import { emitHomeReselect } from './src/nav/homeEvents';
+import { emitHomeReselect, onTabRequest, emitTabShown } from './src/nav/homeEvents';
+import { Prof } from './src/components/JankMonitor';
+import { FpsMeter } from './src/debug/FpsMeter';
+import { usePerfFlags } from './src/debug/perfFlags';
+import { CreateRoomScreen } from './src/screens/CreateRoomScreen';
+import { getActiveRoom } from './src/data/rooms';
 import { CollectionScreen } from './src/screens/CollectionScreen';
 import { ArtistScreen } from './src/screens/ArtistScreen';
 import { FadeLayer, SwipeBack } from './src/nav/SwipeBack';
-import RAnimated, { cancelAnimation, Easing as REasing, makeMutable, SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import RAnimated, { cancelAnimation, Easing as REasing, FadeOut, makeMutable, SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GlassInside } from './src/components/Glass';
-import { bumpLiquid } from './src/components/glass/liquidEpoch';
+// one refraction canvas per tab / page (native only: the web build has no Skia lens)
+const GlassLayer: React.ComponentType<{ children: React.ReactNode; fade?: SharedValue<number>; shift?: SharedValue<number>; awake?: boolean }> =
+  Platform.OS === 'web' ? ({ children }) => <>{children}</> : require('./src/components/glass/GlassLayer').GlassLayer;
+import { bumpLiquid, LiquidTabCtx, setLiquidTab } from './src/components/glass/liquidEpoch';
 // Skia only on iOS / Android
 const GlassBackdropProvider: typeof import('./src/components/glass/backdrop').GlassBackdropProvider =
   Platform.OS === 'web' ? ({ children }: { children: React.ReactNode }) => <>{children}</> : require('./src/components/glass/backdrop').GlassBackdropProvider;
@@ -57,22 +70,36 @@ import { AppBackground } from './src/components/AppBackground';
 import { AmbientEffect } from './src/components/AmbientLayer';
 import { musicSupported, ytmusic } from './src/music/lazy';
 import { ThemeTransition } from './src/theme/ThemeTransition';
-import { ThemeStudioScreen } from './src/screens/ThemeStudioScreen';
 import { AppUpdater } from './src/components/AppUpdater';
 import { AppGateLock } from './src/components/AppGateLock';
 import { UpdateNotice } from './src/components/UpdateNotice';
 import { AuthGate } from './src/screens/AuthGate';
-import { DockSettingsScreen } from './src/screens/DockSettingsScreen';
-import { AppIconScreen } from './src/screens/AppIconScreen';
 import { AdminDeviceScreen, AdminScreen } from './src/screens/AdminScreen';
-import { SupportScreen } from './src/screens/SupportScreen';
-import { RoomScreen } from './src/screens/RoomScreen';
+import { NotificationsScreen } from './src/screens/NotificationsScreen';
+import { LiveTabScreen } from './src/screens/LiveTabScreen';
+import { AlexMessageHost } from './src/components/AlexMessage';
 import { RoomSync } from './src/components/RoomSync';
-import { ImportScreen } from './src/screens/ImportScreen';
 import { loadFonts } from './src/theme/fonts';
 import { installDeviceReport } from './src/data/deviceReport';
 
 // Pop title font: start loading as soon as the bundle runs (does not block the first screen)
+import { lazyScreen } from './src/nav/lazyScreen';
+import { TabFadeCtx } from './src/components/tabFade';
+// Pages most sessions never open: their modules load on first use, not at app start (src/nav/lazyScreen.tsx)
+const LogScreen = lazyScreen(() => (require('./src/screens/LogScreen') as typeof import('./src/screens/LogScreen')).LogScreen);
+const StatsScreen = lazyScreen(() => (require('./src/screens/StatsScreen') as typeof import('./src/screens/StatsScreen')).StatsScreen);
+const MuseumScreen = lazyScreen(() => (require('./src/screens/MuseumScreen') as typeof import('./src/screens/MuseumScreen')).MuseumScreen);
+const ThemeStudioScreen = lazyScreen(() => (require('./src/screens/ThemeStudioScreen') as typeof import('./src/screens/ThemeStudioScreen')).ThemeStudioScreen);
+const AppIconScreen = lazyScreen(() => (require('./src/screens/AppIconScreen') as typeof import('./src/screens/AppIconScreen')).AppIconScreen);
+const SupportScreen = lazyScreen(() => (require('./src/screens/SupportScreen') as typeof import('./src/screens/SupportScreen')).SupportScreen);
+const ImportScreen = lazyScreen(() => (require('./src/screens/ImportScreen') as typeof import('./src/screens/ImportScreen')).ImportScreen);
+const AlexScreen = lazyScreen(() => (require('./src/screens/AlexScreen') as typeof import('./src/screens/AlexScreen')).AlexScreen);
+const MyCollectionScreen = lazyScreen(() => (require('./src/screens/MyCollectionScreen') as typeof import('./src/screens/MyCollectionScreen')).MyCollectionScreen);
+const BordersScreen = lazyScreen(() => (require('./src/screens/BordersScreen') as typeof import('./src/screens/BordersScreen')).BordersScreen);
+const EditProfileScreen = lazyScreen(() => (require('./src/screens/EditProfileScreen') as typeof import('./src/screens/EditProfileScreen')).EditProfileScreen);
+const DockSettingsScreen = lazyScreen(() => (require('./src/screens/DockSettingsScreen') as typeof import('./src/screens/DockSettingsScreen')).DockSettingsScreen);
+const RoomScreen = lazyScreen(() => (require('./src/screens/RoomScreen') as typeof import('./src/screens/RoomScreen')).RoomScreen);
+
 loadFonts();
 
 // Các màn hình tab không nhận props: bọc memo để App vẽ lại (đổi tab, mở trang...) thì chúng không phải vẽ lại theo.
@@ -84,6 +111,7 @@ const NowPlayingMemo = React.memo(NowPlayingScreen);
 const SearchTab = React.memo(SearchScreen);
 const LibraryTab = React.memo(LibraryScreen);
 const SettingsTab = React.memo(SettingsScreen);
+const LiveTab = React.memo(LiveTabScreen); // 08/12: the rooms list; Go live opens CreateRoomScreen as a page // 07/12: Live is a tab of its own (start a room), not a popup
 
 // Xoay theo điện thoại: dọc, ngang trái, ngang phải (không lộn ngược)
 ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.DEFAULT).catch(() => {});
@@ -104,6 +132,7 @@ function pageKey(pg: Page, i: number) {
   if (pg.type === 'artist') return `${i}:artist:${pg.id}`;
   if (pg.type === 'genre') return `${i}:genre:${pg.params}`;
   if (pg.type === 'user') return `${i}:user:${pg.id}`;
+  if (pg.type === 'section') return `${i}:section:${pg.section}`;
   return `${i}:${pg.type}`;
 }
 
@@ -114,29 +143,53 @@ function pageKey(pg: Page, i: number) {
 //  - bấm liên tục: mỗi tab có độ mờ / vị trí riêng, mỗi lần bấm là chạy tiếp từ đúng chỗ đang dở (không giật, không chạy lại từ đầu)
 // Tất cả chạy trên UI thread. Tab ẩn hẳn (mờ xong) thì đóng băng lại như trước.
 type PageTab = Exclude<TabId, 'player'>;
-const TAB_ORDER: PageTab[] = ['home', 'search', 'library', 'settings'];
+const TAB_ORDER: PageTab[] = ['home', 'search', 'library', 'live', 'settings'];
 // Feel pass 05/12: tabs are peers, so no slide any more (TAB_SHIFT 0), only a short cross-fade
 const TAB_SHIFT = 0;
 const TAB_IN = { duration: 180, easing: REasing.out(REasing.cubic) };
 const TAB_OUT = { duration: 140, easing: REasing.out(REasing.quad) };
 
-function TabPane({ o, x, visible, active, pre, children }: { o: SharedValue<number>; x: SharedValue<number>; visible: boolean; active: boolean; pre?: boolean; children: React.ReactNode }) {
+const PARKED = { left: 20000, right: -20000 } as const; // a hidden tab that keeps its size: far off screen
+function TabPane({ id, o, x, visible, active, pre, keepLayout, children }: { id: string; o: SharedValue<number>; x: SharedValue<number>; visible: boolean; active: boolean; pre?: boolean; keepLayout?: boolean; children: React.ReactNode }) {
   const style = useAnimatedStyle(() => ({ opacity: o.value, transform: [{ translateX: x.value }] }));
   return (
-    <RAnimated.View pointerEvents={active ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none' }, style]}>
-      {/* Tab đang ẩn: đóng băng, không vẽ lại cho tới khi quay lại tab đó */}
-      {/* pre: đang được dựng sẵn lúc rảnh → cho vẽ một lần (vẫn ẩn), xong thì đóng băng như tab ẩn khác */}
-      {/* Kính trong tab dùng kính tự vẽ (xem GlassInside trong Glass.tsx) */}
-      <GlassInside>
-        <Freeze freeze={!visible && !pre}>{children}</Freeze>
-      </GlassInside>
-    </RAnimated.View>
+    // the refraction canvas sits outside the hidden view (see GlassLayer: fade / shift / awake)
+    <GlassLayer fade={o} shift={x} awake={visible || !!pre}>
+      {/* keepLayout (Home), 08/12 log 17:22: coming back to Home froze the screen ~140 ms. Not the glass: expo-image
+          reloads every picture whose view goes from an empty size to a real one, and both display: none and a frozen
+          (suspended) subtree give every view inside an empty size — Home has ~50 covers. So Home is never display:
+          none and never frozen: while hidden it is parked off screen at full size (nothing is drawn there). The 07/12
+          try "kept its layout" but still froze it, and freezing hides with display: none again, so it could not help. */}
+      <RAnimated.View
+        pointerEvents={active ? 'auto' : 'none'}
+        accessibilityElementsHidden={!active}
+        importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+        style={[StyleSheet.absoluteFill, keepLayout ? (visible ? null : PARKED) : { display: visible ? 'flex' : 'none' }, style]}
+      >
+        {/* Tab đang ẩn: đóng băng, không vẽ lại cho tới khi quay lại tab đó */}
+        {/* Home keeps its layout while hidden (opacity 0, frozen): putting its big tree back from display none stalled the
+            screen ~110 ms on every return to Home (log 07/12 20:10) */}
+        {/* pre: đang được dựng sẵn lúc rảnh → cho vẽ một lần (vẫn ẩn), xong thì đóng băng như tab ẩn khác */}
+        {/* Kính trong tab dùng kính tự vẽ (xem GlassInside trong Glass.tsx) */}
+        <GlassInside>
+          <LiquidTabCtx.Provider value={id}>
+            <TabFadeCtx.Provider value={o}>
+              <Freeze freeze={!keepLayout && !visible && !pre}>{children}</Freeze>
+            </TabFadeCtx.Provider>
+          </LiquidTabCtx.Provider>
+        </GlassInside>
+      </RAnimated.View>
+    </GlassLayer>
   );
 }
 
 // Trang mở chồng (playlist, album...): kính bên trong dùng kính tự vẽ như trong tab (xem GlassInside trong Glass.tsx)
 function PageGlass({ children }: { children: React.ReactNode }) {
-  return <GlassInside>{children}</GlassInside>;
+  return (
+    <GlassInside>
+      <GlassLayer>{children}</GlassLayer>
+    </GlassInside>
+  );
 }
 
 function TabStage({ shown, render, pre }: { shown: PageTab; render: (id: PageTab) => React.ReactNode; pre?: PageTab | null }) {
@@ -145,9 +198,23 @@ function TabStage({ shown, render, pre }: { shown: PageTab; render: (id: PageTab
     search: { o: useSharedValue(shown === 'search' ? 1 : 0), x: useSharedValue(0) },
     library: { o: useSharedValue(shown === 'library' ? 1 : 0), x: useSharedValue(0) },
     settings: { o: useSharedValue(shown === 'settings' ? 1 : 0), x: useSharedValue(0) },
+    live: { o: useSharedValue(shown === 'live' ? 1 : 0), x: useSharedValue(0) },
   };
   // Các tab đang hiện trên màn hình (tab đích + các tab đang mờ dần)
   const [visible, setVisible] = useState<Set<PageTab>>(() => new Set([shown]));
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const fadeInFor = useRef<PageTab | null>(shown); // the tab whose fade-in has been started (once per switch)
+  // the tab is fully opaque again: now (not on a fixed timer from the tap) its Liquid Glass can be re-created
+  const fadeDone = useCallback(() => bumpLiquid('tab', 60, 'screen'), []);
+  const startFadeIn = (id: PageTab) => {
+    if (fadeInFor.current === id) return;
+    fadeInFor.current = id;
+    sv[id].o.value = withTiming(1, TAB_IN, (done) => {
+      if (done) scheduleOnRN(fadeDone);
+    });
+    sv[id].x.value = withTiming(0, TAB_IN);
+  };
   const shownRef = useRef(shown);
   const prev = useRef(shown);
   const hide = useCallback((id: PageTab) => {
@@ -169,8 +236,12 @@ function TabStage({ shown, render, pre }: { shown: PageTab; render: (id: PageTab
     // Tab mới: đang ẩn hẳn thì đặt ở bên phía nó đi vào; đang mờ dở thì chạy tiếp từ chỗ đó
     const t = sv[shown];
     if (t.o.value < 0.01) t.x.value = dir * TAB_SHIFT;
-    t.o.value = withTiming(1, TAB_IN);
-    t.x.value = withTiming(0, TAB_IN);
+    // 08/12 (Tyson's recording: tabs cut over with no fade): the fade-in used to start here, one render BEFORE the
+    // tab is put back on screen (display none -> flex, unfreeze). Putting a big tab back stalls the UI thread for
+    // ~100 ms or more, and that stall swallowed most of the 180 ms fade. The fade now starts in the effect below,
+    // after the tab is really there. A tab that is still on screen (fading out) turns round at once.
+    fadeInFor.current = null;
+    if (visibleRef.current.has(shown)) startFadeIn(shown);
     // Mọi tab khác đang hiện: trượt ra phía ngược lại và mờ đi, mờ xong thì ẩn + đóng băng
     for (const id of TAB_ORDER) {
       if (id === shown) continue;
@@ -187,6 +258,10 @@ function TabStage({ shown, render, pre }: { shown: PageTab; render: (id: PageTab
       return n;
     });
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the shown tab has been put on screen (this render committed display: flex): now fade it in
+  useLayoutEffect(() => {
+    if (visible.has(shown)) startFadeIn(shown);
+  }, [visible, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -194,8 +269,8 @@ function TabStage({ shown, render, pre }: { shown: PageTab; render: (id: PageTab
         const el = render(id);
         if (!el) return null;
         return (
-          <TabPane key={id} o={sv[id].o} x={sv[id].x} visible={visible.has(id)} active={id === shown} pre={pre === id}>
-            {el}
+          <TabPane key={id} id={id} o={sv[id].o} x={sv[id].x} visible={visible.has(id)} active={id === shown} pre={pre === id} keepLayout={id === 'home'}>
+            <Prof id={`tab ${id}`}>{el}</Prof>
           </TabPane>
         );
       })}
@@ -222,6 +297,8 @@ function CoverTintSync() {
 function Root() {
   const { theme, landscape } = useTheme();
   const [tab, setTab] = useState<TabId>('home');
+  const perf = usePerfFlags(); // Lab-only fps hunt switches (src/debug/perfFlags.ts)
+  useEffect(() => emitTabShown(tab), [tab]);
   const [lastTab, setLastTab] = useState<TabId>('home');
   // Player đang hiện (kể cả lúc đang thu nhỏ về bong bóng)
   const [playerUp, setPlayerUp] = useState(false);
@@ -250,7 +327,12 @@ function Root() {
   useEffect(() => {
     if (tab === 'player') bumpLiquid('player opened', 550);
     else if (liquidPrevTab.current === 'player') bumpLiquid('player closed', 650);
-    else bumpLiquid('tab', 260, 'screen'); // the dock stays put on a tab switch: only the new screen's glass is rebuilt
+    else {
+      // the dock stays put on a tab switch: only the new tab's glass is rebuilt, and only once its fade-in has ended
+      // (TabStage calls bumpLiquid('tab', 60) then, replacing this timer). This long delay is only a safety net
+      setLiquidTab(tab);
+      bumpLiquid('tab', 900, 'screen');
+    }
     liquidPrevTab.current = tab;
   }, [tab]);
   useEffect(() => {
@@ -297,6 +379,15 @@ function Root() {
     }
   }, [depth, tabFade]);
   const go = (t: TabId) => {
+    if (t === 'live') {
+      // already in a live room (one per person): the dock's red button goes back to it; otherwise start one
+      // already in a live room (one per person): the dock's live button goes back to it; otherwise the Live tab
+      const room = getActiveRoom();
+      if (room) {
+        nav.push({ type: 'room', id: room.id });
+        return;
+      }
+    }
     // Home pressed while Home is already showing (no page open on top): Home scrolls itself to the top
     if (t === 'home' && tab === 'home' && depth === 0) emitHomeReselect();
     if (t !== 'player') {
@@ -305,6 +396,10 @@ function Root() {
     }
     setTab(t);
   };
+  // Screens can ask for a dock tab (Library's avatar menu → Settings); the ref keeps the latest go()
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => onTabRequest((t) => goRef.current(t)), []);
   // Android back button, one step at a time: close the player, then the top page, then go back to Home; on Home the
   // system default runs (leave the app). It used to handle only open pages, so Back on the player or on a tab left
   // the app (user report 30/11). The single handler lives here because the player and the tabs are state of Root.
@@ -401,7 +496,7 @@ function Root() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const tabEl = (id: PageTab) =>
-    !visited.has(id) ? null : id === 'home' ? <HomeTab /> : id === 'search' ? <SearchTab /> : id === 'library' ? <LibraryTab /> : <SettingsTab />;
+    !visited.has(id) ? null : id === 'home' ? <HomeTab /> : id === 'search' ? <SearchTab /> : id === 'library' ? <LibraryTab /> : id === 'live' ? <LiveTab /> : <SettingsTab />;
 
   return (
     // Bảng thao tác (nút ... của bài hát / album) nằm trên cùng, kể cả trên Player
@@ -413,11 +508,16 @@ function Root() {
       {/* Nền chung: màu của bộ màu, ảnh/GIF hoặc video người dùng chọn */}
       <AppBackground />
       {/* Hiệu ứng nền (tuyết, lá, cá, hạt cà phê): chạy liên tục sau mọi trang, chỉ dừng khi mở Player */}
-      <AmbientEffect paused={ambientOff} />
+      {perf.ambient && <AmbientEffect paused={ambientOff} />}
       {Platform.OS !== 'web' && <JankMonitor />}
       <CoverTintSync />
       <RoomSync />
       <UpdateNotice />
+      <AudioModeHost />
+      <AccountDrawer />
+      <AlexMessageHost />
+      <QrScannerHost />
+      <PresenceReporter />
       <View style={{ flex: 1 }}>
         <ContentArea>
         {/* Tab hiện tại. Có trang mở chồng thì tab mờ dần đi theo vị trí trang (vuốt quay lại thì hiện lại dần),
@@ -444,6 +544,8 @@ function Root() {
                   <ArtistScreen page={pg} />
                 ) : pg.type === 'genre' ? (
                   <GenreScreen page={pg} />
+                ) : pg.type === 'section' ? (
+                  <SectionScreen page={pg} />
                 ) : pg.type === 'user' ? (
                   <UserScreen page={pg} />
                 ) : pg.type === 'feed' ? (
@@ -460,6 +562,20 @@ function Root() {
                   <AppIconScreen />
                 ) : pg.type === 'support' ? (
                   <SupportScreen />
+                ) : pg.type === 'notifications' ? (
+                  <NotificationsScreen />
+                ) : pg.type === 'alex' ? (
+                  <AlexScreen />
+                ) : pg.type === 'editProfile' ? (
+                  <EditProfileScreen />
+                ) : pg.type === 'borders' ? (
+                  <BordersScreen />
+                ) : pg.type === 'myCollection' ? (
+                  <MyCollectionScreen />
+                ) : pg.type === 'goLive' ? (
+                  <CreateRoomScreen asPage />
+                ) : pg.type === 'settings' ? (
+                  <SettingsScreen asPage />
                 ) : pg.type === 'room' ? (
                   <RoomScreen id={pg.id} />
                 ) : pg.type === 'import' ? (
@@ -507,6 +623,10 @@ function Root() {
           <NowPlayingMemo onClose={closePlayer} />
         </PlayerTransition>
       </View>
+      {/* My QR code: last, so it sits over the docks and the player */}
+      <QrSheetHost />
+      {/* Lab-only fps meter (Log → fps hunt) */}
+      {Platform.OS !== 'web' && <FpsMeter />}
     </View>
     </ActionSheetProvider>
     </GlassBackdropProvider>
@@ -542,7 +662,7 @@ function ContentArea({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const side = landscape;
   const padL = landscape ? insets.left : 0;
-  const padR = landscape ? insets.right + (side ? DOCK_THICKNESS + theme.dock.style.margin * 2 : 0) : 0;
+  const padR = landscape ? insets.right + (side ? landDockStrip(theme.dock.mode) + theme.dock.style.margin * 2 : 0) : 0;
   return (
     <View style={{ flex: 1, paddingLeft: padL, paddingRight: padR }}>
       <ScreenSizeProvider>{children}</ScreenSizeProvider>
@@ -578,9 +698,29 @@ function SharedSyncer() {
 // Phiên phát nhạc (tải + phân tích player của YouTube, nặng nhất) chạy SAU khi giao diện đã hiện và đứng yên một chút,
 // nên màn chờ ngắn hơn hẳn; bấm bài sớm quá thì phiên phát tự được tạo lúc đó như bình thường.
 // Thời gian từng phần được ghi vào Nhật ký ("khởi động: ...") để biết phần nào chậm.
+// 12/12: the launch screen of the installed app (same logo, same background) stays up until the opening screen below has
+// its logo decoded. Without this the launch screen left first, the opening screen showed its background with no logo for
+// a few frames, then the logo popped in: one logo, a blink, the logo again. Builds from before the launch screen was
+// configured have no such module: the calls are skipped there.
+let Splash: { preventAutoHideAsync: () => Promise<unknown>; hide?: () => void; hideAsync: () => Promise<unknown> } | null = null;
+try {
+  Splash = require('expo-splash-screen');
+  Splash?.preventAutoHideAsync().catch(() => {});
+} catch {
+  Splash = null;
+}
+let splashGone = false;
+function dropSplash() {
+  if (splashGone) return;
+  splashGone = true;
+  try {
+    if (Splash?.hide) Splash.hide();
+    else Splash?.hideAsync().catch(() => {});
+  } catch {}
+}
 const BOOT_MAX_MS = 2500;
+const OPEN_MIN_MS = 1000; // the opening screen is seen for at least this long
 function Boot({ children }: { children: React.ReactNode }) {
-  const { theme } = useTheme();
   const [ready, setReady] = useState(!musicSupported);
   useEffect(() => {
     if (ready) return;
@@ -633,15 +773,29 @@ function Boot({ children }: { children: React.ReactNode }) {
       clearTimeout(cap);
     };
   }, [ready]);
-  if (!ready) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.background.color, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: theme.colors.text, fontSize: 44, fontWeight: '900', letterSpacing: 6 }}>LYNE</Text>
-        <ActivityIndicator color={theme.colors.textSecondary} style={{ marginTop: 18 }} />
-      </View>
-    );
-  }
-  return <>{children}</>;
+  // 12/12 (Tyson): the opening screen. The default ZX AL icon, 200 pt, on the icon's own background fills the screen
+  // (cream by day, near-black when the phone is in dark mode, the same pair iOS uses for the icon). It stays at least
+  // OPEN_MIN_MS and until the app is ready to show Home (never past BOOT_MAX_MS), then fades softly into the app.
+  const [minOk, setMinOk] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setMinOk(true), OPEN_MIN_MS);
+    const safety = setTimeout(dropSplash, 1500); // never keep the launch screen if the logo fails to load
+    return () => {
+      clearTimeout(id);
+      clearTimeout(safety);
+    };
+  }, []);
+  const night = useColorScheme() === 'dark';
+  return (
+    <>
+      {ready && children}
+      {(!ready || !minOk) && (
+        <RAnimated.View exiting={FadeOut.duration(360)} style={[StyleSheet.absoluteFill, { zIndex: 2000, elevation: 2000, backgroundColor: night ? '#0B0B0F' : '#F2E7C9', alignItems: 'center', justifyContent: 'center' }]} accessibilityLabel="LYNE">
+          <Image source={night ? require('./assets/app-icons/zxal-teal-dark.png') : require('./assets/icon.png')} fadeDuration={0} onLoadEnd={dropSplash} style={{ width: 200, height: 200 }} />
+        </RAnimated.View>
+      )}
+    </>
+  );
 }
 
 // Nhật ký dò lỗi: bật sớm nhất có thể để bắt cả lỗi lúc khởi động

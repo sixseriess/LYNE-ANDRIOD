@@ -1,3 +1,5 @@
+import { skinMode } from '../theme/skin';
+import { DotMark } from '../components/kit/DotMark';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GlassScroll } from '../components/glass/scrollContext';
 import { useOffline } from '../data/net';
@@ -6,7 +8,9 @@ import Svg, { Circle } from 'react-native-svg';
 import { Stagger } from '../components/Stagger';
 import { loadTrendingSummed, parseTrendingId } from '../data/trending';
 import { FadeBottom } from '../components/FadeBottom';
-import { ActivityIndicator, Image, PixelRatio, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, PixelRatio, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text } from '../components/T';
+import { FrostFill } from '../components/kit/FrostFill';
 import { GlassFill, glassShadow, squareRadius } from '../components/Glass';
 import { Tap } from '../components/Tap';
 import { Ionicons } from '@expo/vector-icons';
@@ -126,7 +130,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     };
   }, [page, retry]);
 
-  // Top Tháng / Năm cộng dồn từ bảng xếp hạng tuần (server LYNE)
+  // Top Tháng / Năm cộng dồn từ bảng xếp hạng tuần (server ZYX)
   useEffect(() => {
     if (page.source !== 'trending') return;
     const p = parseTrendingId(page.id);
@@ -146,7 +150,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     };
   }, [page, retry]);
 
-  // Playlist công khai của một người dùng: tải từ server LYNE
+  // Playlist công khai của một người dùng: tải từ server ZYX
   useEffect(() => {
     if (page.source !== 'shared') return;
     let dead = false;
@@ -293,7 +297,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     }
     if (yt) {
       const url = page.kind === 'album' ? `https://music.youtube.com/browse/${page.id}` : `https://music.youtube.com/playlist?list=${page.id}`;
-      actions.push({ label: t('sheet.share'), icon: 'share-outline', run: () => void Share.share({ message: `${info.title}\n${url}\n${t('share.inLyne')} ${ytLink(page.kind, page.id)}` }).catch(() => {}) });
+      actions.push({ label: t('sheet.share'), icon: 'share-outline', run: () => void Share.share({ message: `${info.title}\n${url}\n${t('share.inZyx')} ${ytLink(page.kind, page.id)}` }).catch(() => {}) });
       if (info.owner?.id) actions.push({ label: t('sheet.goArtist'), icon: 'person-outline', run: openOwner });
     }
     if (page.source === 'shared') {
@@ -323,12 +327,18 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
       actions.push({ label: t('col.deleteAction'), icon: 'trash-outline', destructive: true, keepOpen: true, run: confirmDelete });
     }
     sheet.openActions(
-      { title: info.title, subtitle: info.owner?.name || info.subtitle, thumb: info.thumb, icon: page.source === 'liked' ? 'heart' : 'musical-notes' },
+      { title: info.title, subtitle: info.owner?.name || info.subtitle, thumb: info.thumb, icon: page.source === 'liked' ? 'heart' : 'musical-notes', frost: true },
       actions
     );
   };
 
   // ---- Phần đầu trang
+  // 10/12 redesign (Tyson picked mock "1A · Ambient"): a square cover in the middle with a deep shadow and its own
+  // colours glowing softly behind it (no colour wash over the user's background any more), the title and meta under
+  // it, Play and Shuffle as two equal buttons, then a row of small chips for A–Z and Download. Pop style and
+  // landscape keep their own layouts.
+  const lux = !popMode.on && !landscape;
+  const coverSide = Math.min(Math.round(width * 0.56), 240);
   const heroH = Math.min(Math.round(width * 1.05), 480);
   const { scrollY, onScroll } = useStretchScroll(); // ảnh bìa giãn ra khi kéo quá đầu trang
   useDockCollapse(scrollY); // dock Apple Music: cuộn xuống thì thu dock
@@ -338,8 +348,8 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
   const infoBlock = (
     <>
       {/* Tên, nghệ sĩ, loại • năm: nằm đè lên phần ảnh đã tan vào nền */}
-      <View style={{ alignItems: 'center', marginTop: landscape ? 14 : -96, paddingHorizontal: 8 }}>
-        <Text numberOfLines={2} style={[styles.title, { color: text }]}>{info.title}</Text>
+      <View style={{ alignItems: 'center', marginTop: landscape ? 14 : lux ? 24 : -96, paddingHorizontal: 8 }}>
+        <Text numberOfLines={2} style={[styles.title, { color: text }, lux && { fontWeight: '600', letterSpacing: -0.3 }]}>{info.title}</Text>
         {!!info.owner && (
           <Tap kind="button" radius={12} onPress={openOwner} disabled={!info.owner.id} style={styles.owner}>
             {!!info.owner.thumb && <Image source={{ uri: info.owner.thumb }} style={styles.ownerThumb} />}
@@ -357,7 +367,52 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
 
     </>
   );
-  const actionsBlock = (
+  const mat = skinMode.id === 'material';
+  const plainEdge = { borderWidth: 1, borderColor: textSecondary + '66' };
+  // Material: a second-rank button is tonal (no outline); a chip is outlined until it is on, then tonal with a tick
+  const tonal = mat ? { backgroundColor: skinMode.look.tonal, borderRadius: 26 } : plainEdge;
+  const chipSkin = (on: boolean) => (mat ? (on ? { backgroundColor: skinMode.look.tonal, borderRadius: 10 } : { borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10 }) : plainEdge);
+  const chip = { height: 36, paddingHorizontal: 14, borderRadius: 18, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 6, overflow: 'hidden' } as const;
+  const luxActions = (
+    <>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 20 }}>
+        <Tap kind="button" radius={14} haptic="light" onPress={() => playAll(false)} disabled={!rows.length} style={[styles.luxBtn, { backgroundColor: accent, opacity: rows.length ? 1 : 0.4 }, mat ? { borderRadius: 18 } : null]}>
+          <Ionicons name="play" size={18} color={theme.colors.onAccent} />
+          <Text style={{ color: theme.colors.onAccent, fontSize: 16, fontWeight: '600' }}>{t('col.play')}</Text>
+        </Tap>
+        <Tap kind="button" radius={14} shadow="fill" haptic="light" onPress={() => playAll(true)} disabled={!rows.length} accessibilityLabel={t('artist.shuffle')} style={[styles.luxBtn, tonal, { opacity: rows.length ? 1 : 0.4 }]}>
+          {() => (
+            <>
+              {/* 11/12 (Tyson): no glass, a thin outline */}
+              <Ionicons name="shuffle" size={20} color={shuffle ? accentText : text} />
+              <Text style={{ color: shuffle ? accentText : text, fontSize: 16, fontWeight: '600' }}>{t('col.shuffle')}</Text>
+            </>
+          )}
+        </Tap>
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 12, marginBottom: 12 }}>
+        <Tap kind="button" radius={18} shadow="fill" haptic="light" onPress={toggleAz} disabled={!allRows.length} accessibilityLabel={t('col.sortAz')} accessibilityState={{ selected: az }} style={[chip, chipSkin(az), { opacity: allRows.length ? 1 : 0.4 }]}>
+          {() => (
+            <>
+              <Ionicons name={mat && az ? 'checkmark' : 'swap-vertical'} size={16} color={az ? accentText : textSecondary} />
+              <Text style={{ color: az ? accentText : text, fontSize: 13, fontWeight: '500' }}>A–Z</Text>
+            </>
+          )}
+        </Tap>
+        {/* Download the whole list: not yet → arrow; running → "done/total" (tap to stop); all in → green (tap to remove) */}
+        <Tap kind="button" radius={18} shadow="fill" onPress={onDownloadAll} disabled={!allRows.length} accessibilityLabel={t(allDl ? 'col.dlDone' : batch ? 'col.dlStop' : 'col.dlAll')} style={[chip, chipSkin(allDl), { opacity: allRows.length ? 1 : 0.4 }]}>
+          {() => (
+            <>
+              {batch ? <ActivityIndicator size="small" color={accentText} /> : <Ionicons name={allDl ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={18} color={allDl ? DL_GREEN : textSecondary} />}
+              <Text style={{ color: text, fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] }}>{batch ? `${batch.done + batch.failed}/${batch.total}` : t(allDl ? 'col.chipDlDone' : 'col.chipDl')}</Text>
+            </>
+          )}
+        </Tap>
+      </View>
+    </>
+  );
+  // 10/12: sideways uses the same style-1 buttons (Play + Shuffle, A–Z / Downloaded chips) as upright, outside Pop
+  const actionsBlock = lux || (landscape && !popMode.on) ? luxActions : (
     <>
       {/* Phát (trái) | A–Z, Tải, Trộn bài (phải). Lưu / Đổi tên nằm trong menu "…" */}
       <View style={[styles.actions, landscape && { gap: 12 }]}>
@@ -373,12 +428,12 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
             styles.playBtn,
             popMode.on
               ? { backgroundColor: accent, borderWidth: Math.min(popMode.line, 2.5), borderColor: popMode.ink, borderCurve: 'circular' }
-              : { backgroundColor: text },
+              : { backgroundColor: accent }, // the button colour picked in Appearance (08/12)
             { opacity: rows.length ? 1 : 0.4 },
           ]}
         >
-          <Ionicons name="play" size={22} color={popMode.on ? popMode.ink : bg} />
-          <Text style={{ color: popMode.on ? popMode.ink : bg, fontSize: 18, fontWeight: '800' }}>{t('col.play')}</Text>
+          <Ionicons name="play" size={22} color={popMode.on ? popMode.ink : theme.colors.onAccent} />
+          <Text style={{ color: popMode.on ? popMode.ink : theme.colors.onAccent, fontSize: 18, fontWeight: popMode.on ? '800' : '700' }}>{t('col.play')}</Text>
         </Tap>
         <View style={styles.actionGroup}>
         <Tap
@@ -395,7 +450,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
           {(p) => (
             <>
               {roundGlass(p)}
-              <Text style={{ color: az ? accentText : text, fontSize: 14, fontWeight: '800', letterSpacing: -0.3 }}>A–Z</Text>
+              <Text style={{ color: az ? accentText : text, fontSize: 14, fontWeight: popMode.on ? '800' : '700', letterSpacing: -0.3 }}>A–Z</Text>
             </>
           )}
         </Tap>
@@ -415,7 +470,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
           {batch ? (
             <>
               <ActivityIndicator size="small" color={accentText} style={StyleSheet.absoluteFill} />
-              <Text style={{ color: text, fontSize: 11, fontWeight: '800' }}>{`${batch.done + batch.failed}/${batch.total}`}</Text>
+              <Text style={{ color: text, fontSize: 11, fontWeight: '700' }}>{`${batch.done + batch.failed}/${batch.total}`}</Text>
             </>
           ) : (
             <Ionicons name={allDl ? 'arrow-down-circle' : 'arrow-down-circle-outline'} size={26} color={allDl ? DL_GREEN : text} />
@@ -423,7 +478,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
           </>
           )}
         </Tap>
-        <Tap kind="button" radius={ROUND_R} shadow="fill" onPress={() => playAll(true)} disabled={!rows.length} accessibilityLabel="Shuffle" style={[styles.roundBtn, { borderRadius: ROUND_R }, gs, { opacity: rows.length ? 1 : 0.4 }]}>
+        <Tap kind="button" radius={ROUND_R} shadow="fill" onPress={() => playAll(true)} disabled={!rows.length} accessibilityLabel={t('artist.shuffle')} style={[styles.roundBtn, { borderRadius: ROUND_R }, gs, { opacity: rows.length ? 1 : 0.4 }]}>
           {(p) => (
             <>
               {roundGlass(p)}
@@ -462,6 +517,36 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
   );
   const Header = (
     <View>
+      {lux ? (
+        <View style={{ marginHorizontal: -(pad.left + 16), paddingTop: pad.top + 64, alignItems: 'center' }}>
+          {/* the cover's own colours, blurred and faded, glowing behind it */}
+          {/* it starts far above the page so pulling the list down past the top never shows its upper edge (10/12) */}
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: -600, height: 600 + pad.top + 64 + coverSide + 120, opacity: 0.5 }}>
+            <FadeBottom from={0.72}>
+              {info.thumb ? (
+                <SmartImage url={info.thumb} size={160} blurRadius={40} style={StyleSheet.absoluteFill} />
+              ) : page.source === 'liked' ? (
+                <LinearGradient colors={['#5B3CC4', '#8E6CF0']} style={StyleSheet.absoluteFill} />
+              ) : null}
+            </FadeBottom>
+          </View>
+          <View style={[styles.luxShadow, { width: coverSide, height: coverSide }]}>
+            <View style={{ width: coverSide, height: coverSide, borderRadius: 14, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: surface, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.14)' }}>
+              {info.thumb ? (
+              <SmartImage url={info.thumb} size={Math.round(coverSide * PixelRatio.get())} style={StyleSheet.absoluteFill} />
+            ) : page.source === 'liked' ? (
+              <LinearGradient colors={['#5B3CC4', '#8E6CF0']} style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+                <Ionicons name="heart" size={Math.round(coverSide * 0.46)} color="rgba(255,255,255,0.9)" />
+              </LinearGradient>
+            ) : (
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: surface, alignItems: 'center', justifyContent: 'center' }]}>
+                <Ionicons name="musical-notes" size={Math.round(coverSide * 0.4)} color={textSecondary} />
+              </View>
+            )}
+            </View>
+          </View>
+        </View>
+      ) : (
       <View style={{ height: heroH, marginHorizontal: -(pad.left + 16) }}>
         <StretchyBg scrollY={scrollY} height={heroH}>
         <FadeBottom from={0.55}>
@@ -480,19 +565,22 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
         <LinearGradient colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0)']} locations={[0, 0.35]} style={StyleSheet.absoluteFill} />
         </FadeBottom>
         </StretchyBg>
+      </View>
+      )}
+      <View style={{ position: 'absolute', left: -(pad.left + 16), right: -(pad.left + 16), top: 0, height: pad.top + 60 }} pointerEvents="box-none">
         <View style={[styles.topBar, { top: pad.top + 6, left: pad.left + 16, right: pad.right + 16 }]}>
-          <Tap kind="button" radius={TOP_R} shadow="fill" onPress={goBack} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }, glassShadow(0.5)]}>
+          <Tap kind="button" radius={TOP_R} shadow="fill" onPress={goBack} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }]}>
             {(p) => (
               <>
-                <GlassFill radius={TOP_R} dark press={p} dock />
+                <FrostFill radius={TOP_R} dark wash={0.22} />
                 <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
               </>
             )}
           </Tap>
-          <Tap kind="button" radius={TOP_R} shadow="fill" onPress={openMore} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }, glassShadow(0.5)]}>
+          <Tap kind="button" radius={TOP_R} shadow="fill" onPress={openMore} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }]}>
             {(p) => (
               <>
-                <GlassFill radius={TOP_R} dark press={p} dock />
+                <FrostFill radius={TOP_R} dark wash={0.22} />
                 <Ionicons name="ellipsis-horizontal" size={22} color="#FFFFFF" />
               </>
             )}
@@ -529,6 +617,9 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
   handlers.current.play = (r: Row) => playTrack(r, rows, ctx);
   handlers.current.menu = menuFor;
   const rowExtra = `${track.id}:${liked.size}:${text}:${dlVer}`;
+  // One stable separator component: an inline arrow here was a new component type on every render, so every
+  // separator in the list was thrown away and built again each time the screen re-rendered (polish pass)
+  const Separator = useCallback(() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: border }} />, [border]);
   const renderRow = useCallback(
     ({ item, index }: { item: Row; index: number }) => (
       <Stagger i={index}>
@@ -541,31 +632,32 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
   // ================= Màn hình ngang =================
   // Trái: ảnh bìa vuông + tên + nút Phát / Trộn / Lưu (cuộn riêng nếu dài). Phải: danh sách bài cuộn riêng
   if (landscape) {
-    const leftW = Math.round(width * 0.42);
+    // a fixed left column (approved sideways mock, 10/12): the rest of the width is the song list
+    const leftW = Math.round(Math.min(300, Math.max(250, width * 0.36)));
     // Ảnh vừa đủ để tên + các nút Phát / Trộn / Lưu bên dưới vẫn nằm trong màn hình
-    const art = Math.max(110, Math.min(leftW - 64, 220, height - pad.top - pad.bottom - 260));
+    const art = Math.max(110, Math.min(leftW - 96, 170, height - pad.top - pad.bottom - 250));
     return (
       <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
         <ScrollView style={{ width: leftW, flexGrow: 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: pad.top + 10, paddingBottom: pad.bottom + pad.endPadding, paddingHorizontal: 16 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Tap kind="button" radius={TOP_R} shadow="fill" onPress={goBack} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }, gs]}>
+            <Tap kind="button" radius={TOP_R} shadow="fill" onPress={goBack} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }]}>
               {(p) => (
                 <>
-                  <GlassFill radius={TOP_R} solid={0.45} slab press={p} dock />
+                  <FrostFill radius={TOP_R} />
                   <Ionicons name="chevron-back" size={24} color={text} />
                 </>
               )}
             </Tap>
-            <Tap kind="button" radius={TOP_R} shadow="fill" onPress={openMore} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }, gs]}>
+            <Tap kind="button" radius={TOP_R} shadow="fill" onPress={openMore} hitSlop={10} style={[styles.glassBtn, { borderRadius: TOP_R }]}>
               {(p) => (
                 <>
-                  <GlassFill radius={TOP_R} solid={0.45} slab press={p} dock />
+                  <FrostFill radius={TOP_R} />
                   <Ionicons name="ellipsis-horizontal" size={22} color={text} />
                 </>
               )}
             </Tap>
           </View>
-          <View style={{ alignSelf: 'center', width: art, height: art, borderRadius: 12, overflow: 'hidden', marginTop: -8, backgroundColor: surface }}>
+          <View style={{ alignSelf: 'center', width: art, height: art, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', marginTop: -8, backgroundColor: surface }}>
             {info.thumb ? (
               <SmartImage url={info.thumb} size={Math.round(art * PixelRatio.get())} style={StyleSheet.absoluteFill} />
             ) : page.source === 'liked' ? (
@@ -590,7 +682,9 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
           initialNumToRender={14}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: pad.top + 8, paddingHorizontal: 16, paddingBottom: pad.bottom + pad.endPadding }}
-          ItemSeparatorComponent={popMode.on ? undefined : () => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: border }} />}
+          ItemSeparatorComponent={popMode.on || skinMode.id === 'material' ? undefined : Separator}
+          maxToRenderPerBatch={10}
+          windowSize={9}
           extraData={rowExtra}
           renderItem={renderRow}
         />
@@ -600,8 +694,9 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
 
   // User playlist: hold a song and drag it up/down to reorder. Only the rows near the screen are mounted
   // (Reorderable windowed, 30/11), so long playlists can be reordered too; above REORDER_MAX the plain list is kept.
-  // (not while A–Z is on: the shown order isn't the playlist's own order then)
-  if (!az && (local || page.source === 'liked') && rows.length > 0 && rows.length <= REORDER_MAX) {
+  // A–Z uses this same list with dragging off (10/12): switching to another list on each press re-mounted everything,
+  // which flashed and jumped back to the top; here the rows slide to their new places and the scroll stays put
+  if ((local || page.source === 'liked') && rows.length > 0 && rows.length <= REORDER_MAX) {
     // ids stay the same across a reorder (track id + nth copy of it), so rows don't re-mount when the order is saved
     const seen = new Map<string, number>();
     const items = rows.map((r, i) => {
@@ -618,7 +713,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
           <Reorderable
             key={`reorder:${Math.round(width)}`}
             data={items}
-            enabled
+            enabled={!az}
             columns={1}
             cellWidth={width - 2 * (pad.left + 16)}
             gapX={0}
@@ -626,8 +721,8 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
             estimatedHeight={73}
             windowed
             renderItem={(it) => (
-              <View style={popMode.on ? null : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: border }}>
-                <SongRow item={it.row} playing={it.row.id === track.id} isLiked={liked.has(it.row.id)} dl={downloadState(it.row.id)} dlProgress={downloadProgress(it.row.id)} showThumb handlers={handlers} colors={theme.colors} shape={theme.buttonShape} longPressMenu={false} />
+              <View style={popMode.on || skinMode.id === 'material' ? null : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: border }}>
+                <SongRow item={it.row} playing={it.row.id === track.id} isLiked={liked.has(it.row.id)} dl={downloadState(it.row.id)} dlProgress={downloadProgress(it.row.id)} showThumb handlers={handlers} colors={theme.colors} shape={theme.buttonShape} longPressMenu={az} />
               </View>
             )}
             onReorder={(ids) => (local ? reorderPlaylist(page.id, ids.map((id) => posOf.get(id)!)) : reorderLiked(ids.map((id) => trackOf.get(id)!)))}
@@ -650,11 +745,16 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
         ListFooterComponent={Footer}
         initialNumToRender={14}
         contentContainerStyle={{ paddingHorizontal: pad.left + 16, paddingBottom: pad.bottom + pad.endPadding }}
-        ItemSeparatorComponent={popMode.on ? undefined : () => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: border }} />}
+        ItemSeparatorComponent={popMode.on || skinMode.id === 'material' ? undefined : Separator}
+          maxToRenderPerBatch={10}
+          windowSize={9}
         extraData={rowExtra}
         renderItem={renderRow}
       />
       </GlassScroll>
+      {/* Dot / Material: no glass up here, so the title used to scroll into the clock and the battery. A fixed strip
+          of the page colour under the status bar, fading out below it */}
+      {!!skinMode.id && <LinearGradient pointerEvents="none" colors={[theme.colors.bg, theme.colors.bg, theme.colors.bg + '00']} locations={[0, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: pad.top + 20 }} />}
     </View>
   );
 }
@@ -733,7 +833,8 @@ const SongRow = React.memo(function SongRow({
     );
   }
   return (
-    <Tap kind="row" radius={12} onPress={() => handlers.current.play(item)} onLongPress={longPressMenu ? () => handlers.current.menu(item) : undefined} style={[styles.row, popRow(playing, colors.accent)]}>
+    <Tap kind="row" radius={12} onPress={() => handlers.current.play(item)} onLongPress={longPressMenu ? () => handlers.current.menu(item) : undefined} style={[styles.row, popRow(playing, colors.accent), skinMode.id === 'material' ? { backgroundColor: playing ? skinMode.look.tint : colors.surface, borderRadius: 14, paddingVertical: 8, paddingHorizontal: 10, marginVertical: 1.5 } : null]}>
+      <DotMark on={playing} size={6} style={{ left: -9, top: '50%', marginTop: -3 }} />
       {inner}
       {showHeart && (
         <Tap kind="button" radius={16} haptic="light" onPress={() => handlers.current.like(item)} hitSlop={10} style={styles.heart} accessibilityLabel={isLiked ? 'Unlike' : 'Like'} accessibilityState={{ selected: isLiked }}>
@@ -754,7 +855,9 @@ const styles = StyleSheet.create({
   glassBtn: {
     width: 42, height: 42, alignItems: 'center', justifyContent: 'center',
   },
-  title: { fontSize: 28, fontWeight: '900', textAlign: 'center' },
+  title: { fontSize: 28, fontWeight: '700', textAlign: 'center' },
+  luxBtn: { flex: 1, height: 48, borderRadius: 14, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, overflow: 'hidden' },
+  luxShadow: { borderRadius: 14, shadowColor: '#000000', shadowOpacity: 0.5, shadowRadius: 28, shadowOffset: { width: 0, height: 20 }, elevation: 16 },
   owner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   ownerThumb: { width: 26, height: 26, borderRadius: 13 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 20, marginBottom: 14 },
@@ -762,7 +865,7 @@ const styles = StyleSheet.create({
   roundBtn: { width: 48, height: 48, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   playBtn: { flex: 1, maxWidth: 180, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  thumb: { width: 48, height: 48, borderRadius: 4 },
+  thumb: { width: 48, height: 48, borderRadius: 10 },
   more: { width: 32, alignItems: 'flex-end' },
   heart: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center' },
   popSide: { width: 46, borderCurve: 'circular', alignItems: 'center', justifyContent: 'center' },

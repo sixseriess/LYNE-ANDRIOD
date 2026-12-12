@@ -8,10 +8,11 @@
 //   FloatPopup  Modal with blur + dim, fade + lift in 200 ms, tap outside closes
 //   copyText    clipboard + light haptic
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInputProps, View } from 'react-native';
+import { AText, Text, TextInput } from './T';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
+import { BlurView } from './kit/Blur';
 import { requireOptionalNativeModule } from 'expo';
 import * as Haptics from 'expo-haptics';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -21,7 +22,8 @@ import { SmartImage } from './Cover';
 import { GlassFill, glassShadow, squareRadius } from './Glass';
 import { Tap, type TapHaptic } from './Tap';
 
-export const EASE = Easing.bezier(0.23, 1, 0.32, 1);
+import { EASE_OUT as EASE } from '../theme/motion';
+export { EASE };
 
 export const alpha = (hex: string, a: number) => {
   const h = hex.replace('#', '');
@@ -116,7 +118,7 @@ export function PopButton({
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 7,
+          gap: 8,
           paddingHorizontal: square ? 0 : 14,
           opacity: disabled ? 0.4 : 1,
         },
@@ -215,9 +217,10 @@ export function Avatar({ name, uri, size = 34, host, color, style }: { name: str
           overflow: 'hidden',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: color ?? colorFor(name),
-          borderWidth: pop ? 2 : 1,
-          borderColor: pop ? popMode.ink : 'rgba(255,255,255,0.45)',
+          // with a photo: no colour behind it and no rim (07/12: the name colour + white rim showed as a ring round the photo)
+          backgroundColor: uri && !pop ? 'transparent' : color ?? colorFor(name),
+          borderWidth: pop ? 2 : 0,
+          borderColor: pop ? popMode.ink : 'transparent',
         }}
       >
         {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} /> : <Text style={{ color: '#111111', fontWeight: '900', fontSize: size * 0.42 }}>{name.slice(0, 1).toUpperCase()}</Text>}
@@ -283,8 +286,8 @@ function Digit({ ch, size, color }: { ch: string; size: number; color: string })
   const ts = { fontSize: size, lineHeight: h, color, fontWeight: '900' as const };
   return (
     <View style={{ height: h, overflow: 'hidden' }}>
-      <Animated.Text style={[ts, newStyle]}>{pair.cur}</Animated.Text>
-      <Animated.Text style={[ts, { position: 'absolute', left: 0, top: 0 }, oldStyle]}>{pair.old}</Animated.Text>
+      <AText style={[ts, newStyle]}>{pair.cur}</AText>
+      <AText style={[ts, { position: 'absolute', left: 0, top: 0 }, oldStyle]}>{pair.old}</AText>
     </View>
   );
 }
@@ -387,7 +390,7 @@ function CloseIcon() {
 }
 
 const styles = StyleSheet.create({
-  badge: { minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 8, backgroundColor: '#E5484D', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  badge: { minWidth: 20, height: 20, paddingHorizontal: 4, borderRadius: 8, backgroundColor: '#E5484D', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   star: { position: 'absolute', top: -6, right: -6, width: 16, height: 16, borderRadius: 6, backgroundColor: POP_ACCENTS.yellow, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1.5, borderStyle: 'dashed' },
 });

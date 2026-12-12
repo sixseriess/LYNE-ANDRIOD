@@ -4,7 +4,7 @@ import { log } from './applog';
 
 // ---------------------------------------------------------------------------
 // Đăng nhập, dùng server Supabase thật:
-//  - tài khoản LYNE = tài khoản Supabase Auth (Gmail + mật khẩu), kèm username riêng không trùng (bảng profiles)
+//  - tài khoản ZYX = tài khoản Supabase Auth (Gmail + mật khẩu), kèm username riêng không trùng (bảng profiles)
 //  - đăng nhập bằng USERNAME: hỏi server "username này + mật khẩu này đúng không" (hàm login_email),
 //    đúng thì server trả về Gmail để đăng nhập. Server không bao giờ trả Gmail của người khác khi sai mật khẩu
 //  - tạo tài khoản: server gửi MÃ 6 SỐ về Gmail (kèm lời chào mừng), nhập đúng mã mới tạo xong → Gmail chắc chắn có thật
@@ -152,7 +152,20 @@ export async function resendCode(email: string): Promise<'ok' | 'tooSoon' | Auth
 }
 
 // ---- Đăng nhập Google: mở trang Google trong trình duyệt của app, đăng nhập xong Google gọi ngược về app (zyx://auth-callback)
-export const OAUTH_REDIRECT = 'zyx://auth-callback';
+// 11/12: each app answers to its own link scheme (ZYX: zyx, ZYX Beta: zyx-beta, ZYX Lab: zyx-lab), set by the variant
+// scripts in scripts/ci. The redirect used to be zyx:// for all three, so on Android a Beta or Lab app never got the
+// answer back: the link went to the stable app, or nowhere, and sign-in looped. iOS was not affected, because its
+// sign-in sheet catches the link itself. The scheme is read from the installed app's id, which cannot drift from
+// what the app really registered. Supabase must list all three links under Authentication > URL Configuration.
+function oauthRedirect(): string {
+  let id = '';
+  try {
+    id = (require('expo-application') as typeof import('expo-application')).applicationId ?? '';
+  } catch {}
+  const scheme = id.endsWith('.zyx.lab') ? 'zyx-lab' : id.endsWith('.zyx.beta') ? 'zyx-beta' : 'zyx';
+  return `${scheme}://auth-callback`;
+}
+export const OAUTH_REDIRECT = oauthRedirect();
 
 // 'pickUsername': đăng nhập Google lần đầu, cần chọn username (chooseUsername)
 export async function signInWithGoogle(): Promise<'ok' | 'pickUsername' | 'cancelled' | AuthError> {
@@ -197,6 +210,53 @@ async function finishOAuth(): Promise<'ok' | 'pickUsername' | AuthError> {
   return 'pickUsername';
 }
 
+// Sign in with the account's email instead of its username (11/12: the sign-in field takes either)
+export async function signInEmail(email: string, password: string): Promise<'ok' | 'pickUsername' | 'wrong' | { verify: string } | AuthError> {
+  try {
+    const mail = email.trim().toLowerCase();
+    const r = await sb().auth.signInWithPassword({ email: mail, password });
+    if (r.error) {
+      if ((r.error as { code?: string }).code === 'email_not_confirmed' || /not confirmed/i.test(r.error.message)) {
+        await sb().auth.resend({ type: 'signup', email: mail }).catch(() => {});
+        return { verify: mail };
+      }
+      return isNetwork(r.error) ? 'network' : 'wrong';
+    }
+    return await finishOAuth();
+  } catch {
+    return 'network';
+  }
+}
+
+// ---- Forgot password (11/12): the server function `reset-password` sends the code to the account's own email and
+// sets the new password once the code is right; the app never learns the email of a username it does not own.
+export type ResetStart = { kind: 'sent'; hint: string } | { kind: 'none' | 'google' | 'soon' } | { kind: AuthError };
+async function callReset(body: Record<string, string>): Promise<{ kind: string; hint?: string; username?: string } | AuthError> {
+  try {
+    const { data, error } = await sb().functions.invoke('reset-password', { body });
+    if (error || !data) return error && isNetwork(error) ? 'network' : 'unknown';
+    return data as { kind: string; hint?: string; username?: string };
+  } catch {
+    return 'network';
+  }
+}
+export async function resetStart(login: string): Promise<ResetStart> {
+  const r = await callReset({ action: 'start', login: login.trim() });
+  if (typeof r === 'string') return { kind: r };
+  if (r.kind === 'sent') return { kind: 'sent', hint: r.hint ?? '' };
+  if (r.kind === 'none' || r.kind === 'google' || r.kind === 'soon') return { kind: r.kind };
+  return { kind: 'unknown' };
+}
+// Right code: the password is changed and the account is signed in with it
+export async function resetFinish(login: string, code: string, password: string): Promise<'ok' | 'wrong' | 'weak' | AuthError> {
+  const r = await callReset({ action: 'finish', login: login.trim(), code, password });
+  if (typeof r === 'string') return r;
+  if (r.kind === 'wrong' || r.kind === 'weak') return r.kind;
+  if (r.kind !== 'ok' || !r.username) return 'unknown';
+  const s = await signIn(r.username, password);
+  return s === 'ok' ? 'ok' : s === 'network' ? 'network' : 'unknown';
+}
+
 export async function chooseUsername(username: string): Promise<'ok' | 'taken' | 'invalid' | AuthError> {
   try {
     const { data, error } = await sb().rpc('set_username', { p_username: username });
@@ -210,3 +270,21 @@ export async function chooseUsername(username: string): Promise<'ok' | 'taken' |
     return 'network';
   }
 }
+
+// Friend code = username (11/12): the owner picks a new one in Edit profile. It is also the sign-in name.
+export async function changeUsername(username: string): Promise<'ok' | 'same' | 'taken' | 'invalid' | AuthError> {
+  try {
+    const { data, error } = await sb().rpc('change_username', { p_username: username });
+    if (error) return isNetwork(error) ? 'network' : 'unknown';
+    const r = data as 'ok' | 'same' | 'taken' | 'invalid' | 'unauthorized';
+    if (r === 'unauthorized') return 'unknown';
+    if (r === 'ok') {
+      const cur = kvGet<Current>(CURRENT);
+      if (cur) kvSet(CURRENT, { ...cur, username });
+    }
+    return r;
+  } catch {
+    return 'network';
+  }
+}
+

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { useT } from '../i18n';
@@ -8,7 +9,7 @@ import { useMyPosts } from '../data/social';
 import { getPlaylists, useDbVersion } from '../data/db';
 import { useNav } from '../nav/Nav';
 import { PlaylistRows } from './PlaylistRows';
-import { PostCard } from './PostCard';
+import { LoopPost } from './feed/LoopPost';
 import { currentAccount } from '../data/auth';
 import { applyPatch, fetchPosts, onPostPatch } from '../data/community';
 import type { Post } from '../data/social';
@@ -19,13 +20,15 @@ import { popEdge, popInner, popMode } from '../theme/pop';
 import { solidShadow } from './Glass';
 import { Tap } from './Tap';
 
-type Tab = 'home' | 'reposts' | 'share';
+export type ProfileTab = 'home' | 'reposts' | 'share';
+type Tab = ProfileTab;
 
 // Phần Profile trong Thư viện (kiểu Threads): 3 tab Trang chủ / Đăng lại / Share
 //  - Trang chủ: ô "Có gì mới?" để đăng bài (chữ, tối đa 500 ký tự, đính kèm nhạc) + các bài mình đã đăng
 //  - Đăng lại: bài của người khác mình đăng lại (hiện là bài mẫu, chờ có server)
 //  - Share: chỗ chia sẻ playlist, bàn thêm sau
-export function ProfileFeed() {
+// tab + hideTabs: Library picks the tab from the filter button of the top-right capsule (07/12) and hides the row
+export function ProfileFeed({ tab: tabProp, hideTabs }: { tab?: Tab; hideTabs?: boolean } = {}) {
   const { theme } = useTheme();
   const t = useT();
   const profile = useProfile();
@@ -68,7 +71,8 @@ export function ProfileFeed() {
   const dbv = useDbVersion();
   const shared = useMemo(() => getPlaylists().filter((p) => p.isPublic), [dbv]); // eslint-disable-line react-hooks/exhaustive-deps
   const { push } = useNav();
-  const [tab, setTab] = useState<Tab>('home');
+  const [tabOwn, setTab] = useState<Tab>('home');
+  const tab = tabProp ?? tabOwn;
   const [composing, setComposing] = useState(false);
   const { text, textSecondary, border, surface } = theme.colors;
   const pop = popMode.on;
@@ -103,11 +107,13 @@ export function ProfileFeed() {
   return (
     <View>
       {/* Pop: the three tabs sit in one outlined box, the open one is an accent block (like Home's For You / Community) */}
+      {!hideTabs && (
       <View style={[styles.tabs, pop && [styles.popTabs, popInner(), solidShadow(0.8)]]}>
         {tabBtn('home', t('social.tabHome'))}
         {tabBtn('reposts', t('social.tabReposts'))}
         {tabBtn('share', t('social.tabShare'))}
       </View>
+      )}
 
       {tab === 'home' && (
         <View>
@@ -130,7 +136,7 @@ export function ProfileFeed() {
           </Tap>
           {posts.length === 0
             ? empty('chatbubbles-outline', t('social.noPosts'))
-            : posts.map((p, i) => <PostCard key={p.id} post={p} showDivider={i < posts.length - 1} />)}
+            : posts.map((p) => <LoopPost key={p.id} post={p} />)}
         </View>
       )}
 
@@ -141,7 +147,7 @@ export function ProfileFeed() {
             ? <ActivityIndicator color={theme.colors.accentText} style={{ marginTop: 24 }} />
             : reposts.length === 0
               ? empty('repeat', t('community.noReposts'))
-              : reposts.map((p, i) => <PostCard key={p.id} post={{ ...p, repostedBy: undefined }} showDivider={i < reposts.length - 1} />))}
+              : reposts.map((p) => <LoopPost key={p.id} post={{ ...p, repostedBy: undefined }} />))}
 
       {tab === 'share' &&
         (!accId ? (
@@ -173,12 +179,12 @@ export function ProfileFeed() {
 const styles = StyleSheet.create({
   tabs: { flexDirection: 'row' },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1.5 },
-  popTabs: { gap: 5, padding: 5, borderRadius: 16, marginTop: 4 },
-  popTab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: 11 },
+  popTabs: { gap: 4, padding: 4, borderRadius: 16, marginTop: 4 },
+  popTab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: 12 },
   popCompose: { borderBottomWidth: 2, borderRadius: 16, paddingHorizontal: 12, marginTop: 14, marginBottom: 14 },
   compose: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   avatar: { width: 38, height: 38, borderRadius: 19, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  postPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16 },
+  postPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 },
   empty: { alignItems: 'center', paddingVertical: 40, paddingHorizontal: 24 },
   repostLabel: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, marginLeft: 50 },
 });

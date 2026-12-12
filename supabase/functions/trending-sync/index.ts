@@ -1,150 +1,168 @@
-// LYNE: lưu bảng xếp hạng bài hát TUẦN của YouTube Charts (charts.youtube.com) cho từng khu vực vào bảng trending_weekly.
-// Chạy mỗi ngày một lần (pg_cron trong file 007_trending.sql gọi tới). App cộng dồn các tuần đã lưu để ra Top Tháng / Năm.
+// ZYX: stores each country's weekly "Top 100 Songs" chart in the table trending_weekly. Runs once a day (pg_cron, file
+// 007_trending.sql). The app adds the stored weeks up for Top Month / Top Year, and shows the newest week as Trending.
 //
-// Deploy: Supabase Dashboard → Edge Functions → Deploy a new function → Via Editor → tên "trending-sync"
-//   → dán file này → TẮT "Enforce JWT verification" (cron gọi bằng publishable key, không phải JWT) → Deploy.
-// Biến SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY Supabase tự cấp cho function, KHÔNG cần (và không được) dán key vào đây.
+// 09/12 rewrite. The first version read charts.youtube.com; since 17/11 that site answers 403 to this function, so
+// nothing was stored for three weeks. YouTube Music's Charts page is no way either: from the server it only says
+// "YouTube Music is only available to Premium members". What does work (checked with ?probe on 09/12): searching
+// YouTube Music for "Top 100 Songs <country>" finds the playlist YouTube Charts publishes for that country ("Chart •
+// YouTube Charts"), and the playlist's 100 songs can be read in order. That is what is stored, by rank.
+// No view counts come with it (views stay null; the app's sum falls back to rank points), and no past weeks.
+//
+//   ?force=1      ignore the "at most once every 6 hours" rule
+//   ?probe=VN     read one country and answer with what was found, WITHOUT storing anything (for checking)
+//   ?only=VN,KR   sync just these countries
+//
+// Deploy with "Enforce JWT verification" OFF (cron calls with the publishable key, not a JWT). SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY are given to the function by Supabase; no key is written in this file.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const REGIONS: { code: string; yt: string | null }[] = [
-  { code: 'ZZ', yt: null }, // toàn cầu
-  { code: 'VN', yt: 'vn' },
-  { code: 'KR', yt: 'kr' },
-  { code: 'US', yt: 'us' },
-];
-const MIN_HOURS_BETWEEN = 6; // ai đó gọi liên tục thì bỏ qua (mỗi khu vực tối đa 1 lần / 6 giờ)
+// code: the names the chart's title may use ("Top 100 Songs <name>"); the first one is searched for.
+// A country YouTube Charts has no chart for simply finds nothing and is skipped (see the run's report).
+const COUNTRIES: Record<string, string[]> = {
+  ZZ: ['Global'], VN: ['Vietnam'], KR: ['South Korea', 'Korea'], US: ['United States', 'USA'], GB: ['United Kingdom', 'UK'],
+  JP: ['Japan'], IN: ['India'], ID: ['Indonesia'], TH: ['Thailand'], PH: ['Philippines'], MY: ['Malaysia'], SG: ['Singapore'],
+  TW: ['Taiwan'], HK: ['Hong Kong'], AU: ['Australia'], NZ: ['New Zealand'], CA: ['Canada'], FR: ['France'], DE: ['Germany'],
+  ES: ['Spain'], IT: ['Italy'], NL: ['Netherlands'], BE: ['Belgium'], SE: ['Sweden'], NO: ['Norway'], DK: ['Denmark'],
+  FI: ['Finland'], PL: ['Poland'], PT: ['Portugal'], IE: ['Ireland'], AT: ['Austria'], CH: ['Switzerland'],
+  CZ: ['Czechia', 'Czech Republic'], HU: ['Hungary'], RO: ['Romania'], UA: ['Ukraine'], RU: ['Russia'],
+  TR: ['Turkey', 'Türkiye'], IL: ['Israel'], SA: ['Saudi Arabia'], AE: ['United Arab Emirates', 'UAE'], EG: ['Egypt'],
+  ZA: ['South Africa'], NG: ['Nigeria'], KE: ['Kenya'], TZ: ['Tanzania'], UG: ['Uganda'], ZW: ['Zimbabwe'], BR: ['Brazil'],
+  MX: ['Mexico'], AR: ['Argentina'], CL: ['Chile'], CO: ['Colombia'], PE: ['Peru'], EC: ['Ecuador'], BO: ['Bolivia'],
+  PY: ['Paraguay'], UY: ['Uruguay'], CR: ['Costa Rica'], PA: ['Panama'], GT: ['Guatemala'], HN: ['Honduras'],
+  NI: ['Nicaragua'], SV: ['El Salvador'], DO: ['Dominican Republic'], EE: ['Estonia'], IS: ['Iceland'], LU: ['Luxembourg'],
+  RS: ['Serbia'],
+};
+const MIN_HOURS_BETWEEN = 6;
+const BATCH = 6; // countries read at the same time
 
-// Ngày thứ Hai của tuần chứa ngày d (UTC), dạng YYYY-MM-DD: dùng làm "mã tuần"
+// Monday (UTC) of the week holding d, as YYYY-MM-DD: the week's id
 function weekStart(d: Date): string {
   const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dow = (x.getUTCDay() + 6) % 7; // 0 = thứ Hai
-  x.setUTCDate(x.getUTCDate() - dow);
+  x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
   return x.toISOString().slice(0, 10);
 }
 
-async function fetchChart(yt: string | null, chartId = 'weekly:0:0') {
-  const res = await fetch('https://charts.youtube.com/youtubei/v1/browse?alt=json&prettyPrint=false', {
+async function ytm(endpoint: 'browse' | 'search', body: Record<string, unknown>) {
+  const res = await fetch(`https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: 'https://charts.youtube.com', Referer: 'https://charts.youtube.com/' },
-    body: JSON.stringify({
-      context: { client: { clientName: 'WEB_MUSIC_ANALYTICS', clientVersion: '2.0', hl: 'en', gl: 'US', theme: 'MUSIC' } },
-      browseId: 'FEmusic_analytics_charts_home',
-      query: `chart_params_type=WEEK&perspective=CHART&flags=viral_video_chart&selected_chart=TRACKS&chart_params_id=${chartId}${yt ? `:${yt}` : ''}`,
-    }),
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://music.youtube.com',
+      Referer: 'https://music.youtube.com/',
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20241111.01.00', hl: 'en', gl: 'US' } }, ...body }),
   });
-  if (!res.ok) throw new Error(`YouTube Charts ${res.status}`);
-  const data = await res.json();
-  const content = data?.contents?.sectionListRenderer?.contents?.[0]?.musicAnalyticsSectionRenderer?.content;
-  const items: any[] = content?.trackTypes?.[0]?.trackViews ?? [];
-  // Tuần của bảng xếp hạng: lấy ngày MUỘN NHẤT YouTube ghi trong phần mô tả bảng (dạng 20261030 hoặc 2026-10-30),
-  // không thấy thì tính theo hôm nay lùi 1 tuần
-  const meta = JSON.stringify(content?.perspectiveMetadata ?? {});
-  const dates = [...meta.matchAll(/(20\d{2})-?(\d{2})-?(\d{2})/g)]
-    .map((x) => `${x[1]}-${x[2]}-${x[3]}`)
-    .filter((d) => !Number.isNaN(Date.parse(d)) && Date.parse(d) <= Date.now() + 864e5)
-    .sort();
-  const latest = dates[dates.length - 1];
-  const week = latest ? weekStart(new Date(`${latest}T00:00:00Z`)) : weekStart(new Date(Date.now() - 7 * 864e5));
-  const rows = items
-    .map((it, i) => {
-      const id = it?.encryptedVideoId ?? it?.id;
-      const thumbs = it?.thumbnail?.thumbnails ?? [];
-      const views = Number(it?.viewCount ?? it?.views ?? it?.chartEntryMetadata?.viewCount);
-      return id && it?.name
-        ? {
-            video_id: String(id),
-            title: String(it.name),
-            artist: (it.artists ?? []).map((a: any) => a?.name).filter(Boolean).join(', ') || null,
-            thumb: thumbs.length ? thumbs[thumbs.length - 1].url : null,
-            rank: Number(it?.chartEntryMetadata?.currentPosition) || i + 1,
-            views: Number.isFinite(views) && views > 0 ? Math.round(views) : null,
-          }
-        : null;
-    })
-    .filter(Boolean) as any[];
-  return { week, rows, dates };
+  if (!res.ok) throw new Error(`YouTube Music ${endpoint} ${res.status}`);
+  return res.json();
 }
 
-// Lấy lại các tuần cũ (chạy tay 1 lần cho từng khu vực): ?backfill=52&region=VN
-// YouTube liệt kê sẵn các tuần có bảng xếp hạng (danh sách "dates"); thử vài kiểu mã tuần, kiểu nào trả về
-// bảng khác với tuần mới nhất (lượt xem khác) thì dùng kiểu đó cho các tuần còn lại
-const pad = (d: string) => d.replaceAll('-', '');
-const FORMATS: ((d: string) => string)[] = [
-  (d) => `weekly:${pad(d)}:0`,
-  (d) => `weekly:${d}:0`,
-  (d) => `weekly:${pad(d)}`,
-  (d) => `weekly:${d}`,
-];
-async function backfill(db: any, region: { code: string; yt: string | null }, weeks: number) {
-  const latest = await fetchChart(region.yt);
-  const latestViews = latest.rows[0]?.views;
-  // Gom ngày theo tuần, mỗi tuần lấy ngày muộn nhất (ngày kết thúc tuần)
-  const byWeek = new Map<string, string>();
-  for (const d of latest.dates) {
-    const w = weekStart(new Date(`${d}T00:00:00Z`));
-    if (!byWeek.has(w) || byWeek.get(w)! < d) byWeek.set(w, d);
+// every object stored under `key`, anywhere in the answer (the page's layout changes; the item shapes do not)
+function findAll(node: any, key: string, out: any[] = []): any[] {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const x of node) findAll(x, key, out);
+    return out;
   }
-  const past = [...byWeek.entries()].filter(([w]) => w < latest.week).sort((x, y) => (x[0] < y[0] ? 1 : -1)).slice(0, weeks);
-  let fmt: ((d: string) => string) | null = null;
-  const tried: string[] = [];
-  let stored = 0;
-  for (const [w, end] of past) {
-    const candidates = fmt ? [fmt] : FORMATS;
-    for (const f of candidates) {
-      try {
-        const r = await fetchChart(region.yt, f(end));
-        if (!fmt) tried.push(`${f(end)} → ${r.rows.length} bài, top1 ${r.rows[0]?.title ?? '-'}`);
-        if (!r.rows.length || (!fmt && r.rows[0]?.views === latestViews)) continue; // không ra, hoặc vẫn là tuần mới nhất
-        fmt = f;
-        const { error } = await db
-          .from('trending_weekly')
-          .upsert(r.rows.map((x: any) => ({ ...x, region: region.code, week_start: w })), { onConflict: 'region,week_start,video_id' });
-        if (!error) stored++;
-        break;
-      } catch (e) {
-        if (!fmt) tried.push(`${f(end)} → lỗi ${String(e)}`);
-      }
-    }
-    if (!fmt) break; // không kiểu nào dùng được: dừng, báo lại các kiểu đã thử
+  for (const k of Object.keys(node)) {
+    if (k === key) out.push(node[k]);
+    else findAll(node[k], key, out);
   }
-  return { latestWeek: latest.week, weeksAvailable: byWeek.size, stored, format: fmt ? fmt('YYYY-MM-DD') : null, tried };
+  return out;
+}
+const runsText = (t: any): string => (t?.runs ?? []).map((r: any) => r?.text ?? '').join('');
+
+type Hit = { id: string; title: string; sub: string };
+// the playlists a search finds (the top card and the rows under it)
+async function searchPlaylists(q: string): Promise<Hit[]> {
+  const data = await ytm('search', { query: q });
+  const hits: Hit[] = [];
+  for (const it of [...findAll(data, 'musicCardShelfRenderer'), ...findAll(data, 'musicResponsiveListItemRenderer')]) {
+    const id: string = it?.navigationEndpoint?.browseEndpoint?.browseId ?? it?.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ?? findAll(it?.flexColumns?.[0], 'browseEndpoint')[0]?.browseId ?? '';
+    const cols = (it?.flexColumns ?? []).map((c: any) => runsText(c?.musicResponsiveListItemFlexColumnRenderer?.text));
+    const title = runsText(it?.title) || cols[0] || '';
+    const sub = runsText(it?.subtitle) || cols[1] || '';
+    if (id.startsWith('VL') && !hits.some((h) => h.id === id)) hits.push({ id, title, sub });
+  }
+  return hits;
+}
+
+type Row = { video_id: string; title: string; artist: string | null; thumb: string | null; rank: number; views: null };
+async function playlistSongs(browseId: string): Promise<Row[]> {
+  const data = await ytm('browse', { browseId });
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  for (const it of findAll(data, 'musicResponsiveListItemRenderer')) {
+    const id: string | undefined = it?.playlistItemData?.videoId ?? findAll(it?.overlay, 'watchEndpoint')[0]?.videoId;
+    const cols = (it?.flexColumns ?? []).map((c: any) => c?.musicResponsiveListItemFlexColumnRenderer?.text);
+    const title = runsText(cols[0]);
+    if (!id || !title || seen.has(id)) continue;
+    seen.add(id);
+    // second column: the artists, then " • album • ..." — keep what stands before the first dot
+    const artist = runsText(cols[1]).split(' • ')[0].trim() || null;
+    const thumbs = it?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
+    rows.push({ video_id: id, title, artist, thumb: thumbs.length ? thumbs[thumbs.length - 1].url : null, rank: rows.length + 1, views: null });
+    if (rows.length >= 100) break;
+  }
+  return rows;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+// a country's chart: the playlist published by YouTube Charts whose title is exactly "Top 100 Songs <one of its names>"
+async function readCountry(code: string) {
+  const names = COUNTRIES[code] ?? [];
+  let hits: Hit[] = [];
+  let pick: Hit | undefined;
+  for (const name of names) {
+    hits = await searchPlaylists(`Top 100 Songs ${name}`);
+    pick = hits.find((h) => /youtube charts/i.test(h.sub) && names.some((n) => norm(h.title) === norm(`Top 100 Songs ${n}`)));
+    if (pick) break;
+  }
+  return { hits, pick: pick ?? null, rows: pick ? await playlistSongs(pick.id) : ([] as Row[]) };
 }
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
-  const bf = Number(url.searchParams.get('backfill'));
-  if (bf > 0) {
-    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-    const region = REGIONS.find((r) => r.code === (url.searchParams.get('region') ?? 'ZZ').toUpperCase()) ?? REGIONS[0];
-    const out = await backfill(db, region, Math.min(60, bf));
-    return new Response(JSON.stringify({ region: region.code, ...out }, null, 2), { headers: { 'Content-Type': 'application/json' } });
-  }
+  const json = (x: unknown) => new Response(JSON.stringify(x, null, 2), { headers: { 'Content-Type': 'application/json' } });
 
-  // ?force=1: bỏ qua giới hạn 6 giờ (để bấm Test thử lại)
-  const force = url.searchParams.get('force') === '1';
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const report: Record<string, unknown> = {};
-  for (const r of REGIONS) {
+  const probe = url.searchParams.get('probe')?.toUpperCase();
+  if (probe) {
     try {
-      const { data: lastRow } = await db.from('trending_weekly').select('fetched_at').eq('region', r.code).order('fetched_at', { ascending: false }).limit(1);
-      const last = lastRow?.[0]?.fetched_at ? new Date(lastRow[0].fetched_at).getTime() : 0;
-      if (!force && Date.now() - last < MIN_HOURS_BETWEEN * 3600e3) {
-        report[r.code] = 'skip (vừa lấy gần đây)';
-        continue;
-      }
-      const { week, rows } = await fetchChart(r.yt);
-      if (!rows.length) {
-        report[r.code] = { error: 'không đọc được bài nào' };
-        continue;
-      }
-      const now = new Date().toISOString();
-      const { error } = await db
-        .from('trending_weekly')
-        .upsert(rows.map((x) => ({ ...x, region: r.code, week_start: week, fetched_at: now })), { onConflict: 'region,week_start,video_id' });
-      report[r.code] = error ? { error: error.message } : { week, songs: rows.length, withViews: rows.filter((x) => x.views).length, top1: rows[0]?.title };
+      if (!COUNTRIES[probe]) return json({ country: probe, error: 'not in the list of countries' });
+      const r = await readCountry(probe);
+      return json({ country: probe, chosen: r.pick, songs: r.rows.length, first: r.rows.slice(0, 5), found: r.hits.slice(0, 8) });
     } catch (e) {
-      report[r.code] = { error: String(e) };
+      return json({ country: probe, error: String(e) });
     }
   }
-  return new Response(JSON.stringify(report, null, 2), { headers: { 'Content-Type': 'application/json' } });
+
+  const force = url.searchParams.get('force') === '1';
+  const only = (url.searchParams.get('only') ?? '').toUpperCase().split(',').filter(Boolean);
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const { data: lastRow } = await db.from('trending_weekly').select('fetched_at').eq('region', 'ZZ').order('fetched_at', { ascending: false }).limit(1);
+  const last = lastRow?.[0]?.fetched_at ? new Date(lastRow[0].fetched_at).getTime() : 0;
+  if (!force && !only.length && Date.now() - last < MIN_HOURS_BETWEEN * 3600e3) return json({ skip: 'synced less than 6 hours ago' });
+
+  const week = weekStart(new Date());
+  const now = new Date().toISOString();
+  const stored: Record<string, unknown> = {};
+  const skipped: Record<string, unknown> = {};
+  const store = async (code: string) => {
+    try {
+      const r = await readCountry(code);
+      if (!r.pick) return (skipped[code] = 'no "Top 100 Songs" chart found');
+      if (r.rows.length < 20) return (skipped[code] = `only ${r.rows.length} songs read from ${r.pick.title}`);
+      // one clean list per country and week: the day's chart replaces what was stored earlier this week
+      await db.from('trending_weekly').delete().eq('region', code).eq('week_start', week);
+      const { error } = await db.from('trending_weekly').insert(r.rows.map((x) => ({ ...x, region: code, week_start: week, fetched_at: now })));
+      if (error) skipped[code] = error.message;
+      else stored[code] = `${r.rows.length} songs · ${r.pick.title} · #1 ${r.rows[0]?.title}`;
+    } catch (e) {
+      skipped[code] = String(e);
+    }
+  };
+  const all = Object.keys(COUNTRIES);
+  const list = only.length ? all.filter((c) => only.includes(c)) : all;
+  for (let i = 0; i < list.length; i += BATCH) await Promise.all(list.slice(i, i + BATCH).map(store));
+  return json({ week, stored: Object.keys(stored).length, skipped: Object.keys(skipped).length, details: { stored, skipped } });
 });

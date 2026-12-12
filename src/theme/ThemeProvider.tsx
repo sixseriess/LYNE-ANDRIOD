@@ -1,3 +1,4 @@
+import { ACCENTS, isAccentId, isLightBg, type AccentId } from './accents';
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isLens as isLensLook, migrateMaterial, type GlassMaterial, type LensMaterial } from '../components/glass/materials';
 import { noteOrientation } from '../components/rotateEnter';
@@ -10,9 +11,15 @@ import { AmbientPresetId, PRESETS, ThemePresetId } from './presets';
 import { CoverTint, useCoverTint } from './coverTint';
 import { smokePalette, SMOKE_TONES, type SmokeTone } from './smokeTones';
 import { POP_LINES, POP_PATTERNS, POP_SHADOW_COLORS, POP_SHADOWS, POP_THEME_ORDER, POP_THEMES, popSystemTheme, setPopMode, shapeMode, type PopSettings } from './pop';
+import { isSkin, setSkinMode, skinPalette } from './skin';
+import { fontEpoch } from './fonts';
 import { log as appLog } from '../data/applog';
+import { setAutoLensHandler, setAutoLensState } from '../components/glass/autoLens';
 import { Edge, HomeSection, LibraryLayout, MiniAnchor, Position, TabId, Theme, TrendingRange } from './types';
 import { deviceCountry, deviceTrendingRegion } from './deviceRegion';
+import { useCountry } from '../data/country';
+import { rebaseAppFile } from '../data/files';
+import type { TrendingRegion } from './types';
 
 const STORAGE_KEY = 'zyx:theme';
 
@@ -21,8 +28,8 @@ const POSITIONS: Position[] = [
   'top-left', 'top-right', 'bottom-left', 'bottom-right',
 ];
 const EDGES: Edge[] = ['top', 'bottom', 'left', 'right'];
-const TABS: TabId[] = ['home', 'search', 'library', 'settings'];
-const SECTIONS: HomeSection[] = ['myPlaylists', 'recent', 'trending', 'recommended', 'playlistPicks']; // saved 'feed' is dropped: it is Home's Community tab now
+const TABS: TabId[] = ['home', 'search', 'library', 'live'];
+const SECTIONS: HomeSection[] = ['myPlaylists', 'recent', 'moments', 'trending', 'topArtists', 'recommended', 'playlistPicks']; // saved 'feed' is dropped: it is Home's Community tab now
 const RANGES: TrendingRange[] = ['week', 'month', 'year'];
 const LANGS = ['vi', 'en'] as const;
 const BG_TYPES = ['preset', 'image', 'video'] as const;
@@ -42,15 +49,25 @@ function derive(t: Theme): Theme {
     const pop = POP_THEMES[t.pop.theme] ?? POP_THEMES.paper;
     return { ...t, preset, colors: pop, background: { ...t.background, color: pop.bg } };
   }
+  // Dot / Material: a flat palette too. Light or dark follows the Glass theme the user has; Material grows its whole
+  // palette from the button colour picked in Appearance (green when a cover theme has no fixed colour)
+  if (isSkin(t.style)) {
+    const seed = ACCENTS[isAccentId(t.material?.accent) ? t.material.accent : 'green'].dark.accent;
+    const skin = skinPalette(t.style, t.style === 'dot' ? t.dot?.dark === true : t.material?.dark === true, seed);
+    return { ...t, preset, colors: skin.colors, background: { ...t.background, color: skin.colors.bg } };
+  }
   const media = t.background.type !== 'preset' && !!t.background.uri;
-  const colors = { ...(media ? { ...palette, surface: palette.card } : palette), accentText: palette.accent };
+  // Button colour picked in Appearance (not for the cover themes: their accent comes from the cover)
+  const pick = isAccentId(t.accent) && preset !== 'cover' && !(preset === 'smoke' && tone === 'cover') ? ACCENTS[t.accent][isLightBg(palette.bg) ? 'light' : 'dark'] : null;
+  const base = pick ? { ...palette, ...pick } : palette;
+  const colors = { ...(media ? { ...base, surface: base.card } : base), accentText: base.accent };
   return { ...t, preset, colors, background: { ...t.background, color: palette.bg } };
 }
 // Bộ "Theo ảnh bìa": phủ màu lấy từ ảnh bìa bài đang phát lên bảng màu gốc
 // Whether the theme's colours follow the cover (the Pop player reads the cover colour on its own, see useCoverTint)
 export function themeUsesCover(t: Pick<Theme, 'preset' | 'style' | 'effects'>): boolean {
   const smokeCover = t.preset === 'smoke' && t.effects.smokeTone === 'cover';
-  return (t.preset === 'cover' || smokeCover) && t.style !== 'pop';
+  return (t.preset === 'cover' || smokeCover) && t.style === 'glass';
 }
 function withCover(t: Theme, tint: CoverTint | null): Theme {
   if (!themeUsesCover(t) || !tint) return t;
@@ -68,6 +85,18 @@ const LIBRARY_LAYOUTS: LibraryLayout[] = ['list', 'columns', 'covers2', 'covers3
 function migrate(saved: unknown): unknown {
   // Bản lưu từ trước khi có tuỳ chọn "Theo hệ thống": giữ nguyên bộ màu người dùng đã chọn
   if (isPlainObject(saved) && !('followSystem' in saved)) saved = { ...saved, followSystem: false };
+  // Library direction A (07/12): a save from before it that used the list or the old two-column cards moves to the
+  // big-cover grid, once (dirA marks it done; the layout button keeps any later choice)
+  if (isPlainObject(saved) && isPlainObject(saved.library) && !('dirA' in saved.library)) {
+    const lay = saved.library.layout;
+    saved = { ...saved, library: { ...saved.library, dirA: true, layout: lay === 'list' || lay === 'columns' ? 'covers2' : lay } };
+  }
+  // Saves from before the button colour (07/12): a coloured theme (Ocean, Sakura...) keeps its own accent; Dark / Light
+  // were green anyway
+  if (isPlainObject(saved) && !('accent' in saved)) {
+    const p = saved.preset;
+    saved = { ...saved, accent: saved.followSystem || p === 'dark' || p === 'light' ? 'green' : '' };
+  }
   if (!isPlainObject(saved) || !isPlainObject(saved.miniPlayer)) return saved;
   const mp = saved.miniPlayer;
   if (mp.anchor || typeof mp.position !== 'string') return saved;
@@ -116,20 +145,31 @@ function sanitizePop(p: PopSettings): PopSettings {
 // Chặn giá trị không hợp lệ (ví dụ file lưu bị sửa tay hoặc từ phiên bản cũ)
 function sanitize(t: Theme): Theme {
   const d = defaultTheme;
-  const items = t.dock.items.filter((i) => TABS.includes(i));
+  // 07/12: Settings moved into the avatar menu; a saved dock that had it gets Live (+) in its place
+  const items = t.dock.items.map((i) => (i === 'settings' ? 'live' : i)).filter((i, k, a) => TABS.includes(i) && a.indexOf(i) === k);
   // Giữ thứ tự đã lưu, bỏ khối lạ (bản cũ), thêm khối mới chưa có vào cuối
   const kept = t.home.sections.filter((s, i, a) => SECTIONS.includes(s) && a.indexOf(s) === i);
-  const sections = kept.length ? [...kept, ...SECTIONS.filter((s) => !kept.includes(s))] : d.home.sections;
+  // A block added in a later version goes in right after the block it follows in SECTIONS (Top artists after Trending),
+  // not at the very end
+  const sections = kept.length
+    ? SECTIONS.filter((s) => !kept.includes(s)).reduce((list, s) => {
+        const before = SECTIONS.slice(0, SECTIONS.indexOf(s)).reverse().find((b) => list.includes(b));
+        const at = before ? list.indexOf(before) + 1 : 0;
+        return [...list.slice(0, at), s, ...list.slice(at)];
+      }, kept)
+    : d.home.sections;
   return derive({
     ...t,
     background: {
       ...t.background,
       type: (BG_TYPES as readonly string[]).includes(t.background.type) ? t.background.type : 'preset',
-      uri: typeof t.background.uri === 'string' ? t.background.uri : '',
+      uri: typeof t.background.uri === 'string' ? rebaseAppFile(t.background.uri) : '',
       dim: clampN(t.background.dim, 0, 0.8, d.background.dim),
     },
-    style: t.style === 'pop' ? 'pop' : 'glass',
+    style: t.style === 'pop' || isSkin(t.style) ? t.style : 'glass',
     pop: sanitizePop(t.pop),
+    dot: { dark: t.dot?.dark === true },
+    material: { dark: t.material?.dark === true, accent: isAccentId(t.material?.accent) ? t.material.accent : 'green' },
     glass: {
       blur: clampN(t.glass.blur, 0, 100, d.glass.blur),
       // 27/11: 'matte' was renamed to 'frost', and 'smoke' was removed (moved to 'frost')
@@ -156,7 +196,7 @@ function sanitize(t: Theme): Theme {
       position: POSITIONS.includes(t.dock.position) ? t.dock.position : d.dock.position,
       items: items.length ? items : d.dock.items,
       // dock bubble đã bỏ: ai đang dùng bubble chuyển sang kiểu Apple Music (gần nhất: tab gọn ở đáy)
-      mode: (t.dock.mode as string) === 'bubble' || t.dock.mode === 'apple' ? 'apple' : t.dock.mode === 'lyne' || t.dock.mode === 'zyx' ? 'lyne' : 'bar',
+      mode: (t.dock.mode as string) === 'bubble' || t.dock.mode === 'apple' ? 'apple' : ((t.dock.mode as string) === 'lyne' || (t.dock.mode as string) === 'zyx') ? 'lyne' : 'bar',
     },
     miniPlayer: {
       ...t.miniPlayer,
@@ -166,8 +206,9 @@ function sanitize(t: Theme): Theme {
       },
     },
     player: {
-      lyricLook: (['glow', 'karaoke', 'bounce'] as const).includes(t.player.lyricLook) ? t.player.lyricLook : 'glow',
-      look: t.player.look === 'vinyl' ? 'vinyl' : 'classic',
+      lyricLook: (['glow', 'karaoke', 'bounce', 'space'] as const).includes(t.player.lyricLook) ? t.player.lyricLook : 'glow',
+      look: t.player.look === 'vinyl' || t.player.look === 'halo' ? t.player.look : 'classic',
+      haloBg: (['album', 'dot', 'material', 'pop', 'black', 'white'] as const).includes(t.player.haloBg as never) ? t.player.haloBg : 'album',
     },
     library: {
       ...t.library,
@@ -179,7 +220,7 @@ function sanitize(t: Theme): Theme {
       sections,
       hidden: t.home.hidden.filter((s) => SECTIONS.includes(s)),
       trendingRange: RANGES.includes(t.home.trendingRange) ? t.home.trendingRange : d.home.trendingRange,
-      trendingRegion: (['ZZ', 'VN', 'KR', 'US'] as const).includes(t.home.trendingRegion) ? t.home.trendingRegion : d.home.trendingRegion,
+      trendingRegion: /^[A-Z]{2}$/.test(t.home.trendingRegion ?? '') ? t.home.trendingRegion : d.home.trendingRegion,
     },
   });
 }
@@ -195,6 +236,7 @@ interface ThemeContextValue {
   setDockMode: (m: Theme['dock']['mode']) => void;
   setLyricLook: (l: Theme['player']['lyricLook']) => void;
   setPlayerLook: (l: NonNullable<Theme['player']['look']>) => void;
+  setHaloBg: (b: NonNullable<Theme['player']['haloBg']>) => void;
   setMiniPlayerAnchor: (a: MiniAnchor) => void;
   setMiniPlayerCollapsed: (c: boolean) => void;
   setMerged: (merged: boolean) => void;
@@ -214,10 +256,13 @@ interface ThemeContextValue {
   setGlassNeon: (c: string) => void; // màu đèn neon ('' = màu nhấn theme)
   setStyle: (s: Theme['style']) => void; // Glass or Pop
   setPop: (patch: Partial<PopSettings>) => void; // Pop theme / look options
+  setDotDark: (dark: boolean) => void; // Dot: light or dark
+  setMaterial: (patch: Partial<Theme['material']>) => void; // Material: light / dark, seed colour
   setAmbient: (preset: AmbientPresetId, on: boolean) => void;
   setMeteorLevel: (level: number) => void;
   setSmokeTone: (tone: SmokeTone) => void;
   setSmokeSpeed: (speed: number) => void;
+  setAccent: (id: AccentId) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -244,6 +289,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     derive({ ...defaultTheme, preset: systemPreset(Appearance.getColorScheme()), home: { ...defaultTheme.home, trendingRegion: deviceTrendingRegion() } })
   );
   const [ready, setReady] = useState(false);
+
+  // 09/12 (Tyson): Trending follows the listener's country (data/country.ts) — no region picker any more. A country
+  // YouTube Music has no chart for shows the global chart (the loader falls back, data/homeData.ts).
+  const country = useCountry();
+  useEffect(() => {
+    if (!ready) return;
+    const region: TrendingRegion = country || 'ZZ';
+    setThemeState((t) => (t.home.trendingRegion === region ? t : { ...t, home: { ...t.home, trendingRegion: region } }));
+  }, [country, ready]);
 
   // Đọc theme đã lưu khi mở app
   useEffect(() => {
@@ -314,12 +368,35 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // every preset except "cover"), so the whole app re-rendered on each song (~77 ms app frame + every mounted tab,
   // logs 27-30/11). Only pass the tint on when the theme actually uses it.
   const rawTint = useCoverTint();
+  // weak-phone guard (autoLens.ts): refraction on + Android stuttering → turn it off once and say where to turn it back on
+  useEffect(() => {
+    setAutoLensState(theme.glass.lens !== false && theme.glass.material !== 'neon');
+  }, [theme.glass.lens, theme.glass.material]);
+  useEffect(() => {
+    setAutoLensHandler(() => {
+      appLog('ui', 'khúc xạ: tự tắt vì máy giật nhiều (20 lần khựng ≥250ms trong 1 phút)');
+      setThemeState((t) => ({ ...t, glass: { ...t.glass, lens: false } }));
+      try {
+        (require('../components/toastBridge') as typeof import('../components/toastBridge')).showToast('studio.lensAutoOff');
+      } catch {}
+    });
+    return () => setAutoLensHandler(null);
+  }, []);
   const coverTint = themeUsesCover(theme) ? rawTint : null;
+  const styleSeen = useRef(theme.style);
   const value = useMemo<ThemeContextValue>(() => {
     const patchMini = (patch: Partial<Theme['miniPlayer']>) =>
       setThemeState((t) => ({ ...t, miniPlayer: { ...t.miniPlayer, ...patch } }));
 
     setPopMode(theme.style === 'pop', theme.colors, theme.pop);
+    if (isSkin(theme.style)) {
+      const dark = !isLightBg(theme.colors.bg);
+      setSkinMode(theme.style, dark, skinPalette(theme.style, dark, ACCENTS[theme.material.accent].dark.accent).look);
+    } else setSkinMode(null, false, null);
+    if (styleSeen.current !== theme.style) {
+      styleSeen.current = theme.style;
+      fontEpoch.bump(); // every Text picks its face again (components/T.tsx)
+    }
     shapeMode.round = theme.buttonShape === 'round';
     return {
       theme: orient(withCover(theme, coverTint), landscape),
@@ -334,6 +411,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setDockMode: (mode) => setThemeState((t) => ({ ...t, dock: { ...t.dock, mode }, miniPlayer: mode !== 'bar' ? { ...t.miniPlayer, merged: false } : t.miniPlayer })),
       setLyricLook: (lyricLook) => setThemeState((t) => ({ ...t, player: { ...t.player, lyricLook } })),
       setPlayerLook: (look) => setThemeState((t) => ({ ...t, player: { ...t.player, look } })),
+      setHaloBg: (haloBg) => setThemeState((t) => ({ ...t, player: { ...t.player, haloBg } })),
       setMiniPlayerAnchor: (anchor) => patchMini({ anchor }),
       setMiniPlayerCollapsed: (collapsed) => patchMini({ collapsed }),
       setMerged: (merged) => patchMini({ merged }),
@@ -357,6 +435,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setGlassCardLook: (cardLook) => setThemeState((t) => ({ ...t, glass: { ...t.glass, cardLook } })),
       setButtonShape: (buttonShape) => setThemeState((t) => ({ ...t, buttonShape })),
       setGlassNeon: (neon) => setThemeState((t) => ({ ...t, glass: { ...t.glass, neon } })),
+      setMaterial: (patch) => {
+        appLog('ui', `material → ${JSON.stringify(patch)}`);
+        setThemeState((t) => derive({ ...t, material: { ...t.material, ...patch } }));
+      },
+      setDotDark: (dark) => {
+        appLog('ui', `dot → ${dark ? 'dark' : 'light'}`);
+        setThemeState((t) => derive({ ...t, dot: { dark } }));
+      },
       setPop: (patch) => {
         appLog('ui', `pop → ${JSON.stringify(patch)}`);
         setThemeState((t) => derive({ ...t, pop: { ...t.pop, ...patch } }));
@@ -370,6 +456,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setMeteorLevel: (level) => setThemeState((t) => ({ ...t, effects: { ...t.effects, meteorLevel: Math.max(0, Math.min(3, Math.round(level))) } })),
       // derive(): đổi dải màu thì bảng màu giao diện (nền, màu nhấn, kính) cũng đổi theo
       setSmokeTone: (smokeTone) => setThemeState((t) => derive({ ...t, effects: { ...t.effects, smokeTone } })),
+      setAccent: (id) => setThemeState((t) => derive({ ...t, accent: id })),
       setSmokeSpeed: (speed) => setThemeState((t) => ({ ...t, effects: { ...t.effects, smokeSpeed: Math.max(0.3, Math.min(2, Math.round(speed * 100) / 100)) } })),
     };
   }, [theme, landscape, coverTint]);

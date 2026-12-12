@@ -1,9 +1,10 @@
+import { EASE_SHEET } from '../theme/motion';
+import { isLightBg } from '../theme/accents';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator, Animated as RNAnimated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share,
-  StyleSheet, Text, TextInput, View,
-} from 'react-native';
+import { ActivityIndicator, Animated as RNAnimated, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './T';
 import { Ionicons } from '@expo/vector-icons';
+import { isMat, matChip } from '../theme/skin';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, FadeIn, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -20,6 +21,8 @@ import { download, removeDownload, useDownloads } from '../data/downloads';
 import { musicSupported, ytmusic } from '../music/lazy';
 import { useScreenSize } from './ScreenSize';
 import { GlassFill } from './Glass';
+import { FrostFill } from './kit/FrostFill';
+import { popupFill } from './kit/popupFill';
 import { playerProgress } from './PlayerTransition';
 const ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right'] as const;
 import { openComposer } from './PostComposer';
@@ -46,7 +49,8 @@ export type SheetAction = {
 };
 // Giữ tương thích với chỗ cũ truyền thêm lựa chọn riêng (ví dụ "Xoá khỏi playlist")
 export type ExtraAction = { label: string; run: () => void; destructive?: boolean; icon?: IconName; on?: boolean };
-type Header = { title: string; subtitle?: string; thumb?: string; icon?: IconName; round?: boolean };
+// frost (11/12, Tyson): draw the panel as a light frost instead of glass (the playlist page's ··· menu)
+type Header = { title: string; subtitle?: string; thumb?: string; icon?: IconName; round?: boolean; frost?: boolean };
 // Free-form body for sheets that are not a list of rows (e.g. the sound sheet). Render a component that reads its own
 // state with hooks: the sheet does not redraw when that state changes. colors follow the sheet (dark glass inside the player)
 export type SheetColors = ReturnType<typeof useTheme>['theme']['colors'];
@@ -140,7 +144,7 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
       y.value =
         velocity > 0
           ? withSpring(to, { duration: 300, dampingRatio: 1, velocity, overshootClamping: true }, done)
-          : withTiming(to, { duration: 220, easing: Easing.bezier(0.32, 0.72, 0, 1) }, done);
+          : withTiming(to, { duration: 220, easing: EASE_SHEET }, done);
     },
     [y, cardH, unmount]
   );
@@ -167,7 +171,7 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
       if (toastTimer.current) clearTimeout(toastTimer.current);
       RNAnimated.timing(toastA, { toValue: 1, duration: 180, useNativeDriver: true }).start();
       toastTimer.current = setTimeout(() => {
-        RNAnimated.timing(toastA, { toValue: 0, duration: 260, useNativeDriver: true }).start(({ finished }) => finished && setToastMsg(null));
+        RNAnimated.timing(toastA, { toValue: 0, duration: 150, useNativeDriver: true }) /* out faster than in */.start(({ finished }) => finished && setToastMsg(null));
       }, 1800);
     },
     [toastA]
@@ -327,7 +331,15 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
     if (c.kind === 'custom') return c.body({ close, colors, dark });
     if (c.kind === 'song' || c.kind === 'actions') {
       const actions = c.kind === 'song' ? songActions(c.track, c.extra) : c.actions;
-      return actions.map((a, i) => <ActionRow key={`${i}:${a.label}`} a={a} colors={colors} onClose={close} />);
+      // Bento grid (Tyson 07/12): two tiles a row; a lone last tile, chip rows and destructive actions take the full width
+      return (
+        <View style={styles.bento}>
+          {actions.map((a, i) => {
+            const wide = !!a.chips || !!a.destructive || (i === actions.length - 1 && i % 2 === 0 && !actions.slice(0, i).some((x) => x.chips || x.destructive));
+            return <BentoTile key={`${i}:${a.label}`} a={a} colors={colors} onClose={close} wide={wide} dark={dark} />;
+          })}
+        </View>
+      );
     }
     if (c.kind === 'playlists') {
       const lists = getPlaylists();
@@ -403,7 +415,8 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
 
   const sheetView = content ? (
         <View style={[StyleSheet.absoluteFill, { zIndex: 300 }]} pointerEvents={shown ? 'auto' : 'none'}>
-          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)' }, backdropStyle]}>
+          {/* dim behind the sheet: 45% black turned light themes a muddy grey (07/12) — light themes get a soft dim */}
+          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: !dark && isLightBg(theme.colors.bg) ? 'rgba(0,0,0,0.16)' : 'rgba(0,0,0,0.4)' }, backdropStyle]}>
             <Pressable style={{ flex: 1 }} onPress={close} />
           </Animated.View>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.kav} pointerEvents="box-none">
@@ -412,7 +425,8 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
               style={[styles.card, { marginBottom: Math.max(8, insets.bottom - 26) }, landscape && { width: Math.min(winW - 32, 560), alignSelf: 'center', marginHorizontal: 0 }, cardStyle]}
             >
               {/* Tấm kính (Liquid Glass trên iOS 26+): mở trong player thì kính tối, chữ trắng; bảng chứa chữ nên giữ lớp màu đủ đọc */}
-              <GlassFill radius={34} solid={0.8} slab dark={dark} lens={false} />
+              {/* 11/12 (Tyson): every menu is a frosted panel now (was glass) */}
+              <FrostFill radius={32} wash={0.72} dark={dark} />
 
               {/* Phần đầu: thanh kéo + bài / album đang thao tác. Vuốt xuống ở đây để đóng */}
               <GestureDetector gesture={drag}>
@@ -481,12 +495,16 @@ export function ActionSheetProvider({ children, closePlayer }: { children: React
 
 const styles = StyleSheet.create({
   kav: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end' },
-  card: { marginHorizontal: 8, borderRadius: 34, borderCurve: 'continuous', paddingBottom: 10, boxShadow: '0px 2px 4px rgba(0,0,0,0.35), 0px 14px 36px rgba(0,0,0,0.3)' },
-  edge: { borderRadius: 34, borderWidth: StyleSheet.hairlineWidth },
+  card: { marginHorizontal: 8, borderRadius: 32, borderCurve: 'continuous', paddingBottom: 10, boxShadow: '0px 2px 4px rgba(0,0,0,0.35), 0px 14px 36px rgba(0,0,0,0.3)' },
+  edge: { borderRadius: 32, borderWidth: StyleSheet.hairlineWidth },
   grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, opacity: 0.5, marginTop: 8, marginBottom: 10 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   titleBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, height: 56 },
+  bento: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8 },
+  tile: { flexBasis: '46%', flexGrow: 1, height: 84, borderRadius: 20, borderCurve: 'continuous', padding: 14, justifyContent: 'space-between' },
+  tileWide: { flexBasis: '100%' },
+  tileLabel: { fontSize: 15, fontWeight: '700' },
   rowIcon: { width: 28, alignItems: 'center' },
   rowLabel: { flex: 1, fontSize: 17, fontWeight: '600' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 8 },
@@ -494,7 +512,7 @@ const styles = StyleSheet.create({
   input: { height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, fontSize: 17, fontWeight: '600' },
   btn: { flex: 1, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   toast: {
-    position: 'absolute', alignSelf: 'center', zIndex: 400, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22,
+    position: 'absolute', alignSelf: 'center', zIndex: 400, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 22,
     backgroundColor: 'rgba(30,30,30,0.92)',
   },
   // no message: nothing to show, and no padding box left on screen
@@ -527,9 +545,10 @@ function ChipsRow({ a, colors, onClose }: { a: SheetAction; colors: Colors; onCl
                 c.run();
                 if (a.closeOnPick) onClose();
               }}
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: on ? colors.accent : colors.surface }}
+              style={[{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: on ? colors.accent : popupFill(isLightBg(colors.bg)) }, matChip(on)]}
             >
-              <Text style={{ color: on ? colors.onAccent : colors.text, fontWeight: '700', fontSize: 13 }}>{c.label}</Text>
+              {isMat() && on && <Ionicons name="checkmark" size={14} color={colors.text} />}
+              <Text style={{ color: on ? (isMat() ? colors.text : colors.onAccent) : colors.text, fontWeight: '700', fontSize: 13 }}>{c.label}</Text>
             </Tap>
           );
         })}
@@ -537,6 +556,47 @@ function ChipsRow({ a, colors, onClose }: { a: SheetAction; colors: Colors; onCl
     </View>
   );
 }
+
+function BentoTile({ a, colors, onClose, wide, dark }: { a: SheetAction; colors: Colors; onClose: () => void; wide: boolean; dark: boolean }) {
+  const fill = popupFill(!dark && isLightBg(colors.bg)); // lighter than the frosted panel (11/12)
+  if (a.chips) {
+    return (
+      <View style={[styles.tile, styles.tileWide, { backgroundColor: fill, paddingHorizontal: 0, paddingVertical: 4, height: undefined }]}>
+        <ChipsRow a={a} colors={colors} onClose={onClose} />
+      </View>
+    );
+  }
+  const color = a.destructive ? DANGER : colors.text;
+  return (
+    <Tap
+      kind="card"
+      radius={20}
+      haptic={a.destructive ? 'medium' : false}
+      onPress={() => {
+        if (a.busy) return;
+        if (!a.keepOpen) onClose();
+        a.run();
+      }}
+      accessibilityLabel={a.label}
+      accessibilityState={{ selected: !!a.on }}
+      style={[
+        styles.tile,
+        wide && styles.tileWide,
+        { backgroundColor: a.destructive ? 'rgba(229,72,77,0.14)' : fill },
+        a.on && { borderWidth: 1.5, borderColor: colors.accentText },
+        wide && { flexDirection: 'row', alignItems: 'center', height: 60, gap: 12 },
+      ]}
+    >
+      {a.busy ? (
+        <ActivityIndicator color={colors.textSecondary} />
+      ) : (
+        <Ionicons name={a.icon} size={24} color={a.on ? colors.accentText : a.destructive ? DANGER : colors.text} />
+      )}
+      <Text numberOfLines={2} style={[styles.tileLabel, { color }, wide && { flex: 1 }]}>{a.label}</Text>
+    </Tap>
+  );
+}
+void ActionRow;
 
 function ActionRow({ a, colors, onClose }: { a: SheetAction; colors: Colors; onClose: () => void }) {
   if (a.chips) return <ChipsRow a={a} colors={colors} onClose={onClose} />;
@@ -592,7 +652,9 @@ function InputBody({ c, onDone, colors, cancel }: { c: Extract<Content, { kind: 
         placeholder={c.placeholder}
         placeholderTextColor={colors.textSecondary}
         onSubmitEditing={submit}
-        returnKeyType="done"
+        // a number pad with a return key type makes iOS add its own "Done" bar over the keyboard; the sheet
+        // already has a Done button, so the number pad gets none (10/12)
+        returnKeyType={c.numeric ? undefined : 'done'}
         keyboardType={c.numeric ? 'number-pad' : 'default'}
         selectionColor={colors.accent}
         style={[styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.border }]}

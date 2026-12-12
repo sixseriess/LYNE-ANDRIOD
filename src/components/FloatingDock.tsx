@@ -4,7 +4,8 @@ import { amEndPadding } from './AppleDock';
 import { zxEndPadding } from './LyneDock';
 import { Cover } from './Cover';
 import { playerOrigin } from './PlayerTransition';
-import { Animated, Easing, LayoutAnimation, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './T';
 import { Ionicons } from '@expo/vector-icons';
 import RAnimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -21,6 +22,7 @@ function DockIcon({ active, children }: { active: boolean; children: React.React
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassFill, glassShadow, hasLiquidGlass } from './Glass';
+import { skinMode } from '../theme/skin';
 import { useT } from '../i18n';
 import { usePlayerPick, ViewRef } from '../player/PlayerProvider';
 import { TabId } from '../theme/types';
@@ -42,10 +44,11 @@ export const ICONS: Record<Exclude<TabId, 'player'>, keyof typeof Ionicons.glyph
   search: 'search',
   library: 'library',
   settings: 'settings',
+  live: 'add',
 };
 
 // Nhãn dưới icon lấy từ bộ chữ theo ngôn ngữ
-export const LABELS = { home: 'tab.home', search: 'tab.search', library: 'tab.library', settings: 'tab.settings' } as const;
+export const LABELS = { home: 'tab.home', search: 'tab.search', library: 'tab.library', settings: 'tab.settings', live: 'tab.live' } as const;
 
 // Dock và mini player nổi trên nội dung, nên chỉ trả về safe area.
 // endPadding dùng để màn hình cuộn kéo được mục cuối lên khỏi các khối nổi ở đáy.
@@ -63,12 +66,15 @@ function contentInsets(insets: { top: number; bottom: number; left: number; righ
   // Màn hình ngang (dock dạng thanh): dock đứng dọc ở cạnh phải → chừa bên phải đúng bề dày dock, cuối danh sách chỉ cần chừa ít
   if (landscape) {
     return {
-      top: insets.top,
+      // sideways iOS has no status bar, so the top inset is 0 and Alex's hat / the avatar frame spilled off the top edge
+      // (10/12): every page keeps at least 14 pt above its header
+      top: Math.max(insets.top, 14),
       bottom: insets.bottom,
       // vùng nội dung đã chừa sẵn tai thỏ và dock (ContentArea trong App.tsx), các màn hình không phải chừa thêm
       left: 0,
       right: 0,
-      endPadding: MP_THICKNESS + 16,
+      // Apple / LYNE docks keep the mini player as a bubble in the dock column sideways (10/12): no strip to leave free
+      endPadding: mode === 'apple' || mode === 'lyne' ? 16 : MP_THICKNESS + 16,
     };
   }
   if (mode === 'apple') return { top: insets.top, bottom: insets.bottom, left: insets.left, right: insets.right, endPadding: amEndPadding(insets.bottom) };
@@ -139,7 +145,7 @@ function PlayerItem({
           borderColor: active ? theme.colors.accent : 'transparent',
         }}
       >
-        <Cover track={track} style={{ flex: 1, borderRadius: 9 }}>
+        <Cover track={track} style={{ flex: 1, borderRadius: 8 }}>
           <Ionicons name="musical-notes" size={16} color="#FFFFFF" />
         </Cover>
       </Animated.View>
@@ -226,7 +232,8 @@ export function FloatingDock({ active, onChange, hidden = false }: { active: Tab
                 height: cellH,
                 borderRadius: Math.max(8, radius - DOCK_PADDING),
                 borderCurve: 'continuous',
-                backgroundColor: hiColor,
+                backgroundColor: skinMode.id ? skinMode.look.well : hiColor,
+                boxShadow: skinMode.id ? skinMode.look.wellShadow : undefined,
                 opacity: activeIndex < 0 ? 0 : 1,
                 transform: vertical ? [{ translateY: hiMove }] : [{ translateX: hiMove }],
               }}
@@ -245,7 +252,8 @@ export function FloatingDock({ active, onChange, hidden = false }: { active: Tab
                   />
                 );
               }
-              const color = isActive ? theme.colors.accentText : theme.colors.text;
+              // Material: the chosen tab lies on the accent-tinted well, so its glyph takes the on-accent colour
+              const color = isActive ? (skinMode.id === 'material' ? theme.colors.onAccent : skinMode.id === 'dot' ? theme.colors.text : theme.colors.accentText) : theme.colors.text;
               return (
                 <Pressable
                   key={id}
