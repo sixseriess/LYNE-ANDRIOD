@@ -2,7 +2,7 @@
 # Chạy trên máy ảo Android (GitHub Actions): cài APK, cho app tải bản cập nhật mới nhất (OTA), chạy kịch bản,
 # rồi gom ảnh chụp, video, số liệu khung hình (gfxinfo) và nhật ký (logcat) vào ui-out/
 set -x
-PKG=com.henrywizzrd.zyx
+PKG=com.sixseriess.lyne
 OUT="$PWD/ui-out"
 mkdir -p "$OUT"
 # Máy ảo trên GitHub chạy đồ hoạ bằng CPU nên rất chậm: tắt hộp thoại "… isn't responding" (nó che mất app),
@@ -10,7 +10,7 @@ mkdir -p "$OUT"
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
 sleep 45
-adb install -r apk/Zyx.apk
+adb install -r apk/LYNE.apk
 # 2 lần mở: lần 1 tải bản cập nhật, lần 2 chạy bản đó
 for i in 1 2; do
   adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1
