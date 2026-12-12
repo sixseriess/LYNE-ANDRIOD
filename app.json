@@ -21,7 +21,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#089AFC",
         "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "monochromeImage": "./assets/app-icons/lyne-android-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.sixseriess.lyne",
