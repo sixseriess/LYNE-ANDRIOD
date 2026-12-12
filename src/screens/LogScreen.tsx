@@ -191,7 +191,7 @@ export function LogScreen({ day = null }: { day?: string | null }) {
             kind="button"
             radius={14}
             onPress={() =>
-              Alert.alert('Crash the app?', 'ZYX closes immediately. Open it again: the log before the crash is sent to Sentry.', [
+              Alert.alert('Crash the app?', 'LYNE closes immediately. Crash reporting is disabled in this build.', [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Crash', style: 'destructive', onPress: () => Sentry.nativeCrash() },
               ])
