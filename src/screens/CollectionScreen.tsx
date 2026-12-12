@@ -126,7 +126,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     };
   }, [page, retry]);
 
-  // Top Tháng / Năm cộng dồn từ bảng xếp hạng tuần (server ZYX)
+  // Top Tháng / Năm cộng dồn từ bảng xếp hạng tuần (server LYNE)
   useEffect(() => {
     if (page.source !== 'trending') return;
     const p = parseTrendingId(page.id);
@@ -146,7 +146,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     };
   }, [page, retry]);
 
-  // Playlist công khai của một người dùng: tải từ server ZYX
+  // Playlist công khai của một người dùng: tải từ server LYNE
   useEffect(() => {
     if (page.source !== 'shared') return;
     let dead = false;
@@ -293,7 +293,7 @@ export function CollectionScreen({ page }: { page: CollectionPage }) {
     }
     if (yt) {
       const url = page.kind === 'album' ? `https://music.youtube.com/browse/${page.id}` : `https://music.youtube.com/playlist?list=${page.id}`;
-      actions.push({ label: t('sheet.share'), icon: 'share-outline', run: () => void Share.share({ message: `${info.title}\n${url}\n${t('share.inZyx')} ${ytLink(page.kind, page.id)}` }).catch(() => {}) });
+      actions.push({ label: t('sheet.share'), icon: 'share-outline', run: () => void Share.share({ message: `${info.title}\n${url}\n${t('share.inLyne')} ${ytLink(page.kind, page.id)}` }).catch(() => {}) });
       if (info.owner?.id) actions.push({ label: t('sheet.goArtist'), icon: 'person-outline', run: openOwner });
     }
     if (page.source === 'shared') {
