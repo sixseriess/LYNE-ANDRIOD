@@ -1016,7 +1016,7 @@ export function HomeScreen() {
         if (!landscape) swAnchor.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height - SWITCH_H + pad.top + 16;
       }}
     >
-      <HomeBento greeting={t(greetingKey())} landscape={landscape} onDonate={() => push({ type: 'support' })} fontStyle={df} />
+      <HomeBento greeting={t(greetingKey())} landscape={landscape} onSupport={() => push({ type: 'support' })} fontStyle={df} />
       {!offline && (landscape ? (
         <View style={{ marginTop: 14 }}>
           <HomeSwitcher value={tab} onChange={setTab} floating={false} />
