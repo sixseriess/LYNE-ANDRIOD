@@ -1,4 +1,4 @@
-# Skills for the ZYX project
+# Skills for the LYNE project
 
 The coding agent picks up the skills in this folder automatically when the project is opened.
 
