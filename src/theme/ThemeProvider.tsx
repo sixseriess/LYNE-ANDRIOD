@@ -14,7 +14,7 @@ import { log as appLog } from '../data/applog';
 import { Edge, HomeSection, LibraryLayout, MiniAnchor, Position, TabId, Theme, TrendingRange } from './types';
 import { deviceCountry, deviceTrendingRegion } from './deviceRegion';
 
-const STORAGE_KEY = 'lyne:theme';
+const STORAGE_KEY = 'zyx:theme';
 
 const POSITIONS: Position[] = [
   'bottom', 'top', 'left', 'right',
@@ -156,7 +156,7 @@ function sanitize(t: Theme): Theme {
       position: POSITIONS.includes(t.dock.position) ? t.dock.position : d.dock.position,
       items: items.length ? items : d.dock.items,
       // dock bubble đã bỏ: ai đang dùng bubble chuyển sang kiểu Apple Music (gần nhất: tab gọn ở đáy)
-      mode: (t.dock.mode as string) === 'bubble' || t.dock.mode === 'apple' ? 'apple' : t.dock.mode === 'lyne' ? 'lyne' : 'bar',
+      mode: (t.dock.mode as string) === 'bubble' || t.dock.mode === 'apple' ? 'apple' : t.dock.mode === 'zyx' ? 'zyx' : 'bar',
     },
     miniPlayer: {
       ...t.miniPlayer,
