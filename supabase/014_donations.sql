@@ -1,4 +1,4 @@
--- Public funding progress for ZYX (applied 04/12): milestones and a public donation statement.
+-- Public funding progress for LYNE (applied 04/12): milestones and a public donation statement.
 -- Everyone can read; nobody can write from the app. Rows are added by the maintainer with admin access.
 -- Amounts are in USD; a donation in another currency keeps its original amount and the rate of that day.
 create table public.donation_milestones (
@@ -35,7 +35,7 @@ revoke insert, update, delete on public.donation_milestones, public.donations fr
 grant select on public.donation_milestones, public.donations to anon, authenticated;
 
 insert into public.donation_milestones (sort, amount_usd, title_en, title_vi, note_en, note_vi) values
-  (1, 99, 'ZYX on the App Store', 'ZYX lên App Store', 'Pays for the Apple Developer membership (one year).', 'Trả phí tài khoản Apple Developer (một năm).'),
+  (1, 99, 'LYNE on the App Store', 'LYNE lên App Store', 'Pays for the Apple Developer membership (one year).', 'Trả phí tài khoản Apple Developer (một năm).'),
   (2, 1000, 'Big goal: $1,000', 'Mục tiêu lớn: $1.000', null, null);
 
 -- 05/12: the receive date is optional (the maintainer may leave it out)
