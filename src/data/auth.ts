@@ -152,7 +152,7 @@ export async function resendCode(email: string): Promise<'ok' | 'tooSoon' | Auth
 }
 
 // ---- Đăng nhập Google: mở trang Google trong trình duyệt của app, đăng nhập xong Google gọi ngược về app (lyne://auth-callback)
-// 11/12: each app answers to its own link scheme (LYNE: zyx, LYNE Beta: zyx-beta, LYNE Lab: zyx-lab), set by the variant
+// 11/12: each app answers to its own link scheme (LYNE: lyne, LYNE Beta: lyne-beta, LYNE Lab: lyne-lab), set by the variant
 // scripts in scripts/ci. The redirect used to be lyne:// for all three, so on Android a Beta or Lab app never got the
 // answer back: the link went to the stable app, or nowhere, and sign-in looped. iOS was not affected, because its
 // sign-in sheet catches the link itself. The scheme is read from the installed app's id, which cannot drift from
