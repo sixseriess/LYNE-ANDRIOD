@@ -50,201 +50,201 @@
         [
           {
             "name": "Aurora",
-            "ios": "./assets/app-icons/aurora.png",
+            "ios": "./assets/app-icons/lyne-aurora.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/aurora-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#5D83FD"
             }
           },
           {
             "name": "Berry",
-            "ios": "./assets/app-icons/berry.png",
+            "ios": "./assets/app-icons/lyne-berry.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/berry-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#8C19AA"
             }
           },
           {
             "name": "Coral",
-            "ios": "./assets/app-icons/coral.png",
+            "ios": "./assets/app-icons/lyne-coral.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/coral-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#FD637F"
             }
           },
           {
             "name": "Cyan",
-            "ios": "./assets/app-icons/cyan.png",
+            "ios": "./assets/app-icons/lyne-cyan.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/cyan-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#25D6FC"
             }
           },
           {
             "name": "Electric",
-            "ios": "./assets/app-icons/electric.png",
+            "ios": "./assets/app-icons/lyne-electric.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/electric-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#0971FC"
             }
           },
           {
             "name": "Indigo",
-            "ios": "./assets/app-icons/indigo.png",
+            "ios": "./assets/app-icons/lyne-indigo.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/indigo-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#5751FD"
             }
           },
           {
             "name": "Lavender",
-            "ios": "./assets/app-icons/lavender.png",
+            "ios": "./assets/app-icons/lyne-lavender.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/lavender-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#B27EF3"
             }
           },
           {
             "name": "Lime",
-            "ios": "./assets/app-icons/lime.png",
+            "ios": "./assets/app-icons/lyne-lime.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/lime-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#87EA32"
             }
           },
           {
             "name": "Midnight",
-            "ios": "./assets/app-icons/midnight.png",
+            "ios": "./assets/app-icons/lyne-midnight.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/midnight-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#8945A8"
             }
           },
           {
             "name": "Mint",
-            "ios": "./assets/app-icons/mint.png",
+            "ios": "./assets/app-icons/lyne-mint.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/mint-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#75F4BB"
             }
           },
           {
             "name": "Ocean",
-            "ios": "./assets/app-icons/ocean.png",
+            "ios": "./assets/app-icons/lyne-ocean.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/ocean-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#109DEC"
             }
           },
           {
             "name": "Orange",
-            "ios": "./assets/app-icons/orange.png",
+            "ios": "./assets/app-icons/lyne-orange.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/orange-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#FE8C35"
             }
           },
           {
             "name": "Pink",
-            "ios": "./assets/app-icons/pink.png",
+            "ios": "./assets/app-icons/lyne-pink.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/pink-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#FD4CC8"
             }
           },
           {
             "name": "Prism",
-            "ios": "./assets/app-icons/prism.png",
+            "ios": "./assets/app-icons/lyne-prism.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/prism-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#C2C1D7"
             }
           },
           {
             "name": "Purple",
-            "ios": "./assets/app-icons/purple.png",
+            "ios": "./assets/app-icons/lyne-purple.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/purple-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#9A55FD"
             }
           },
           {
             "name": "Sunset",
-            "ios": "./assets/app-icons/sunset.png",
+            "ios": "./assets/app-icons/lyne-sunset.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/sunset-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#FD9DB1"
             }
           },
           {
             "name": "Teal",
-            "ios": "./assets/app-icons/teal.png",
+            "ios": "./assets/app-icons/lyne-teal.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/teal-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#06D7B7"
             }
           },
           {
             "name": "Violet",
-            "ios": "./assets/app-icons/violet.png",
+            "ios": "./assets/app-icons/lyne-violet.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/violet-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#7A4EE5"
             }
           },
           {
             "name": "Yellow",
-            "ios": "./assets/app-icons/yellow.png",
+            "ios": "./assets/app-icons/lyne-yellow.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/yellow-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#FED218"
             }
           },
           {
             "name": "Spring",
-            "ios": "./assets/app-icons/spring.png",
+            "ios": "./assets/app-icons/lyne-spring.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/spring-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#DEA59D"
             }
           },
           {
             "name": "Summer",
-            "ios": "./assets/app-icons/summer.png",
+            "ios": "./assets/app-icons/lyne-summer.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/summer-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#68C5B8"
             }
           },
           {
             "name": "Autumn",
-            "ios": "./assets/app-icons/autumn.png",
+            "ios": "./assets/app-icons/lyne-autumn.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/autumn-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#EA772E"
             }
           },
           {
             "name": "Winter",
-            "ios": "./assets/app-icons/winter.png",
+            "ios": "./assets/app-icons/lyne-winter.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/winter-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-light.png",
               "backgroundColor": "#6EC6FC"
             }
           },
           {
             "name": "Halloween",
-            "ios": "./assets/app-icons/halloween.png",
+            "ios": "./assets/app-icons/lyne-halloween.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/halloween-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#7C3A7A"
             }
           },
           {
             "name": "Christmas",
-            "ios": "./assets/app-icons/christmas.png",
+            "ios": "./assets/app-icons/lyne-christmas.png",
             "android": {
-              "foregroundImage": "./assets/app-icons/christmas-android-fg.png",
+              "foregroundImage": "./assets/app-icons/lyne-android-foreground-dark.png",
               "backgroundColor": "#C46085"
             }
           }
