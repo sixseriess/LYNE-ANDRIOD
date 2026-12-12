@@ -8,7 +8,7 @@ import { log } from '../data/applog';
 // lock-screen controls (Sentry REACT-NATIVE-2) and only a new APK fixes it — an OTA update cannot.
 // OK opens the newest release page (v1.1.2, which has the fix too), Cancel hides the popup for a day.
 const FIXED_IN = '1.0.1';
-const AFFECTED: string[] = []; // Upstream ZYX-only crash notice does not apply to LYNE builds.
+const AFFECTED: string[] = []; // Upstream-only legacy crash notice does not apply to LYNE builds.
 const RELEASE_URL = 'https://github.com/sixseriess/LYNE-ANDRIOD/releases';
 const SNOOZE_KEY = 'lyne.updateNotice.snoozedUntil';
 
