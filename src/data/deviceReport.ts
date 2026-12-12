@@ -70,7 +70,7 @@ export async function reportDevice(_force = false): Promise<void> {
   return;
 }
 
-// Do not upload device metadata or logs to the upstream ZYX Supabase project.
+// Do not upload device metadata or logs to the upstream Supabase project.
 let installed = false;
 export function installDeviceReport() {
   installed = true;
