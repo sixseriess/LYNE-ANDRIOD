@@ -11,7 +11,7 @@ import { useT } from '../i18n';
 import { useSession } from '../data/auth';
 import { popShadowOffset, squareRadius } from './Glass';
 import { EASE, PopButton, PopCard } from './PopKit';
-import { FeedIcon, ForYouIcon, RoomIcon } from './ZyxIcons';
+import { FeedIcon, ForYouIcon, RoomIcon } from './LyneIcons';
 
 export type HomeTabId = 'forYou' | 'community' | 'rooms';
 
