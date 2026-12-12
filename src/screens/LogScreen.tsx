@@ -3,6 +3,7 @@ import { Alert, FlatList, ScrollView, Share, StyleSheet, Text, View } from 'reac
 import { resetVinylFlags, setVinylFlag, useVinylFlags, VINYL_FLAGS } from '../debug/vinylFlags';
 import { isStableBuild } from '../data/channel';
 import { GlassLab } from '../debug/GlassLab';
+import { blackBoxSnapshot } from '../data/blackbox';
 import * as Sentry from '@sentry/react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
@@ -173,14 +174,14 @@ export function LogScreen({ day = null }: { day?: string | null }) {
           <Ionicons name={labOpen ? 'chevron-up' : 'chevron-down'} size={18} color={textSecondary} />
         </Tap>
         {labOpen && <GlassLab text={text} sub={textSecondary} />}
-        {/* Diagnostics tools: share a log, or simulate a native crash (reporting disabled) */}
+        {/* Black box tests (beta): send a log snapshot now, or crash the app natively to test the next-launch report */}
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
           <Tap
             kind="button"
             radius={14}
             onPress={() => {
-              void copyDay(dayOf(Date.now()));
-              Alert.alert('LYNE log', 'Choose where to share today’s log.');
+              blackBoxSnapshot('test', 'manual test from the Log screen');
+              Alert.alert('Black box', 'Log snapshot sent to Sentry.');
             }}
             style={{ flex: 1, minHeight: 44, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: textSecondary, alignItems: 'center', justifyContent: 'center' }}
           >
@@ -190,7 +191,7 @@ export function LogScreen({ day = null }: { day?: string | null }) {
             kind="button"
             radius={14}
             onPress={() =>
-              Alert.alert('Crash the app?', 'LYNE closes immediately. Crash reporting is disabled in this build.', [
+              Alert.alert('Crash the app?', 'LYNE closes immediately. Open it again: the log before the crash is sent to Sentry.', [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Crash', style: 'destructive', onPress: () => Sentry.nativeCrash() },
               ])
