@@ -1,12 +1,12 @@
-## ZYX v1.3.0
+## LYNE Android beta v1.0.0
 
 ### New
 - **Liquid glass.** A new glass type, Liquid (iOS). On iOS 26 and later the dock, mini player and floating buttons use Apple's real Liquid Glass. Cards use refracting glass that bends the background behind them, with a choice of looks (Like iOS, Clean, Crystal, Droplet, Glow, Frosted, Smoky, Mist, Thin). Other phones use the chosen look everywhere. Liquid is the new default; Frosted and Neon are still there.
 - **Music rooms.** Listen together: create a public or private room, share its code, and everyone follows the host's player, with live chat and reactions.
 - **Sleep timer.** Fade out and pause after a set time, or stop at the end of the song. Open it from the song menu or the sound sheet.
-- **Share playlists.** Send a playlist as a link that opens straight in ZYX. Import from YouTube Music (up to 1000 songs).
+- **Share playlists.** Send a playlist as a link that opens straight in LYNE. Import from YouTube Music (up to 1000 songs).
 - **App icons.** Pick from 26 app icons in Settings (Blue is the new default).
-- **Donations page.** Funding progress, milestones, top supporters and a public statement on the Support screen, plus a Donate button on Home.
+- **Donations page.** Funding progress, milestones, top supporters and a public statement on the Support screen, plus a Support link on Home.
 - **Button shape.** Theme Studio lets you choose square or round buttons.
 
 ### Better
