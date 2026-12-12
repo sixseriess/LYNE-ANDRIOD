@@ -87,7 +87,6 @@ import { lazyScreen } from './src/nav/lazyScreen';
 import { TabFadeCtx } from './src/components/tabFade';
 // Pages most sessions never open: their modules load on first use, not at app start (src/nav/lazyScreen.tsx)
 const LogScreen = lazyScreen(() => (require('./src/screens/LogScreen') as typeof import('./src/screens/LogScreen')).LogScreen);
-const StatsScreen = lazyScreen(() => (require('./src/screens/StatsScreen') as typeof import('./src/screens/StatsScreen')).StatsScreen);
 const MuseumScreen = lazyScreen(() => (require('./src/screens/MuseumScreen') as typeof import('./src/screens/MuseumScreen')).MuseumScreen);
 const ThemeStudioScreen = lazyScreen(() => (require('./src/screens/ThemeStudioScreen') as typeof import('./src/screens/ThemeStudioScreen')).ThemeStudioScreen);
 const AppIconScreen = lazyScreen(() => (require('./src/screens/AppIconScreen') as typeof import('./src/screens/AppIconScreen')).AppIconScreen);
