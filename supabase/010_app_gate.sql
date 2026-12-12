@@ -20,6 +20,6 @@ revoke all on public.app_gate from anon, authenticated;
 grant select on public.app_gate to anon, authenticated;
 
 insert into public.app_gate (channel, min_build, message_en, download_url) values
-  ('beta', 0, 'This beta build has ended. Install the latest version to keep listening.', 'https://github.com/henrywizzrd/zyx/releases/tag/beta-latest'),
-  ('production', 0, 'This version is no longer supported. Install the latest version to keep listening.', 'https://github.com/henrywizzrd/zyx/releases')
+  ('beta', 0, 'This beta build has ended. Install the latest version to keep listening.', 'https://github.com/sixseriess/LYNE-ANDRIOD/releases/tag/beta-latest'),
+  ('production', 0, 'This version is no longer supported. Install the latest version to keep listening.', 'https://github.com/sixseriess/LYNE-ANDRIOD/releases')
 on conflict (channel) do nothing;
