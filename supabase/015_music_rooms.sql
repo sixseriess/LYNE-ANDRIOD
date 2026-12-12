@@ -95,7 +95,7 @@ grant select on public.rooms, public.room_tracks, public.room_members, public.ro
 -- 3) Helpers ------------------------------------------------------------------------------------------------------
 create or replace function public.room_me()
 returns table (uid uuid, name text, avatar text) language sql stable security definer set search_path = public as $$
-  select p.id, coalesce(nullif(p.display_name, ''), p.username, 'ZYX'), p.avatar_url
+  select p.id, coalesce(nullif(p.display_name, ''), p.username, 'LYNE'), p.avatar_url
   from public.profiles p where p.id = auth.uid();
 $$;
 
