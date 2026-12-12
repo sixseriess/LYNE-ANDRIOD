@@ -20,7 +20,7 @@ const THROTTLE_MS = 5 * 60 * 1000;
 const lastSent = new Map<string, number>();
 // Warning-level reports: one per reason per day on each phone. Crashes and fatal JS errors are always sent
 const DAILY = new Set(['memory', 'freeze', 'killed']);
-const DAILY_KEY = 'lyne.blackboxDay';
+const DAILY_KEY = 'zyx.blackboxDay';
 // Share of phones that send each warning-level report (anything not listed here is always sent)
 const SAMPLE_RATE: Record<string, number> = { freeze: 0.05, killed: 0.2, memory: 0.2 };
 
@@ -54,10 +54,10 @@ function send(reason: string, title: string, lines: LogLine[], level: Sentry.Sev
     Sentry.withScope((scope) => {
       scope.setTag('blackbox', reason);
       // One Sentry issue per kind of report (the title carries the details, which used to split them into many)
-      scope.setFingerprint(['lyne-blackbox', reason]);
+      scope.setFingerprint(['zyx-blackbox', reason]);
       scope.setExtra('log_lines', lines.length);
       scope.setExtra('sample_rate', SAMPLE_RATE[reason] ?? 1); // to scale the counts back up when reading Sentry
-      scope.addAttachment({ filename: `lyne-log-${reason}.txt`, data: text, contentType: 'text/plain' });
+      scope.addAttachment({ filename: `zyx-log-${reason}.txt`, data: text, contentType: 'text/plain' });
       Sentry.captureMessage(`LYNE log · ${title}`, level);
     });
   } catch {}
