@@ -3,7 +3,7 @@
 // an empty state with Share profile and Find friends): opened from the avatar menu. Filters All / Live / Following /
 // Posts, then Today and Earlier. Unread rows have a dot on the left; everything is marked read a moment after the
 // page opens (so the dots are still seen). Row actions: Join (red) on a live room that is still on, Follow back on a
-// new follower you don't follow yet. Tapping a row opens the person, the room, or Support ZYX for a milestone.
+// new follower you don't follow yet. Tapping a row opens the person, the room, or Support LYNE for a milestone.
 import { RowBones } from '../components/Skeleton';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
@@ -87,7 +87,7 @@ export function NotificationsScreen() {
   const newToday = (list ?? []).filter((n) => !n.read && new Date(n.at).toDateString() === new Date().toDateString()).length;
 
   const sentence = (n: Noti) => {
-    const who = n.actor?.name ?? 'ZYX';
+    const who = n.actor?.name ?? 'LYNE';
     switch (n.kind) {
       case 'follow':
         return t('noti.follow', { name: who });

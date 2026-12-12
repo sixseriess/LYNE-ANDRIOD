@@ -149,7 +149,7 @@ export function EditProfileScreen() {
           <>
             <Label k="profile.code" right={`${code.length} / 20`} />
             <View style={[styles.field, { borderColor: line, backgroundColor: tileBg }]}>
-              <Text style={{ color: textSecondary, fontSize: 17, fontWeight: '600' }}>zyx/</Text>
+              <Text style={{ color: textSecondary, fontSize: 17, fontWeight: '600' }}>lyne/</Text>
               <TextInput value={code} onChangeText={(v) => setCode(cleanUsername(v))} maxLength={20} autoCapitalize="none" autoCorrect={false} returnKeyType="done" onSubmitEditing={save} style={{ flex: 1, color: text, fontSize: 17, fontWeight: '600' }} />
             </View>
             <Text style={{ color: textSecondary, fontSize: 12.5, marginTop: 6, marginHorizontal: 4 }}>{t('profile.codeHint')}</Text>

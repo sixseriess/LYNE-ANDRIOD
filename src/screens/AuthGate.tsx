@@ -22,7 +22,7 @@ type Stage = 'welcome' | 'lang' | 'auth';
 // 11/12 (Tyson): the first-run flow is Welcome → Language → Sign in → Country → Age group → Occupation, then the app.
 //  - Welcome and Language show once per phone; after a sign-out the gate opens on Sign in.
 //  - The three questions are asked once: right after sign-in (accounts and guests), and once to everyone who was
-//    already using ZYX, the next time they open the app. An account that answered on another phone is not asked again.
+//    already using LYNE, the next time they open the app. An account that answered on another phone is not asked again.
 //  - The old welcome screens (genres, what's inside, pick your look, drop the needle) are gone: the app learns what
 //    you like from what you play.
 // "entered" covers the case where the session can't be saved (e.g. web without SQLite): still let them in this time.
