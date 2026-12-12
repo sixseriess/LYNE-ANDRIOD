@@ -1,5 +1,4 @@
-// Settings › Log: copy / send one day's log, or email it straight to the developer (Supabase Edge Function "send-log",
-// which mails it to the developer through Resend). Logs are scrubbed of IP addresses and stream tokens first.
+// Settings › Log: copy or share one day's log using the phone's native share sheet. Logs are scrubbed of IP addresses and stream tokens first.
 import { Platform, Share } from 'react-native';
 import { kvGet, kvSet } from './db';
 import { getDayLines, logToText, type DayMeta, type LogLine } from './applog';
@@ -73,7 +72,7 @@ export async function sendDayFile(day: string, lines?: LogLine[]) {
 
 export type SendResult = 'ok' | 'limit' | 'offline' | 'failed';
 
-// Email the day's full log to the developer
+// Share the day's full log through the native share sheet; the user chooses the destination.
 export async function sendDayToDeveloper(meta: DayMeta): Promise<SendResult> {
   try {
     const log = await dayText(meta.day);
