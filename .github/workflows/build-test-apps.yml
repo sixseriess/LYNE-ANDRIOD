@@ -106,7 +106,6 @@ jobs:
         run: node scripts/ci/build-number.js
       - run: npx expo prebuild --platform ios
       - name: Build (không ký)
-        env:
         run: |
           set -o pipefail
           xcodebuild -version
@@ -242,7 +241,7 @@ jobs:
   # Mở app, bấm theo kịch bản .maestro/flow.yaml (mở / đóng player, đổi dock, thu dock, kính lúp, nhật ký),
   # chụp từng bước + quay video + đo khung hình. Kết quả ở Artifacts → "ui-check" (Claude tự tải về xem)
   ui-check:
-    needs: [android]
+    needs: [android, update]
     if: >-
       always() && github.event_name == 'push' &&
       contains(github.event.head_commit.message, '[check]') &&
