@@ -1,4 +1,4 @@
-// Home header as a bento grid (04/12): greeting card, Donate / stats / edit row, and the three tab tiles
+// Home header as a bento grid (04/12): greeting card, Support / stats / edit row, and the three tab tiles
 // (For You / Community / Music rooms). Everything is Pop (PopCard / PopButton), cells sized with flex only.
 import React, { useEffect } from 'react';
 import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
@@ -15,7 +15,7 @@ import { FeedIcon, ForYouIcon, RoomIcon } from './ZyxIcons';
 
 export type HomeTabId = 'forYou' | 'community' | 'rooms';
 
-// Row 3 of the bento, lined up under row 2: Music rooms is wide like Donate (its label is long), For You and Community
+// Row 3 of the bento, lined up under row 2: Music rooms is wide like Support (its label is long), For You and Community
 // are icon-only squares like stats / edit (Tyson 04/12)
 const TABS: { id: HomeTabId; flex: number; showLabel: boolean; key: 'home.tab.forYou' | 'home.tab.community' | 'home.tab.rooms' }[] = [
   { id: 'rooms', flex: 2, showLabel: true, key: 'home.tab.rooms' },
@@ -87,7 +87,7 @@ export function HomeBento({
   showTabs,
   tab,
   onTab,
-  onDonate,
+  onSupport,
   onLayout,
   fontStyle,
 }: {
@@ -96,7 +96,7 @@ export function HomeBento({
   showTabs?: boolean; // the old tab tiles (unused since the HomeSwitcher, 06/12)
   tab?: HomeTabId;
   onTab?: (v: HomeTabId) => void;
-  onDonate: () => void;
+  onSupport: () => void;
   onLayout?: (e: LayoutChangeEvent) => void;
   fontStyle?: any;
 }) {
@@ -112,7 +112,7 @@ export function HomeBento({
   const iconColor = (fill?: boolean) => (popMode.on && fill ? '#111111' : theme.colors.text);
   return (
     <View onLayout={onLayout} style={{ gap }}>
-      {/* Greeting on the background, no card; Donate is a small money pill on the same row (Tyson 06/12). Stats and
+      {/* Greeting on the background, no card; Support is a small money pill on the same row (Tyson 06/12). Stats and
           Edit Home moved to Settings; Live / Song / Feed is the floating HomeSwitcher (HomeScreen). Glass themes: a soft
           text shadow keeps the greeting readable over photos, video and starry skies; Pop stays flat */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: landscape ? 2 : 6, paddingBottom: 2 }}>
@@ -124,7 +124,7 @@ export function HomeBento({
             {second}
           </Text>
         </View>
-        <PopButton height={44} fill={POP_ACCENTS.coral} accessibilityLabel={t('donate.button')} onPress={onDonate} style={{ width: 68 }} icon={<Ionicons name="cash-outline" size={22} color={iconColor(true)} />} />
+        <PopButton height={44} fill={POP_ACCENTS.coral} accessibilityLabel={t('settings.support')} onPress={onSupport} style={{ width: 68 }} icon={<Ionicons name="help-circle-outline" size={22} color={iconColor(true)} />} />
       </View>
       {showTabs && tab && onTab && <HomeTabTiles value={tab} onChange={onTab} height={rowH} gap={gap} />}
     </View>
